@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>验证</title>
+  <style>
+    :root { --p:#2f54eb; --bg:#f0f2f5; --card:#fff; --border:#e5e7eb; --text:#1f2937; --muted:#6b7280; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 14px; padding: 24px; }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 28px; margin-bottom: 16px; }
+    h1 { font-size: 20px; margin-bottom: 6px; }
+    .sub { color: var(--muted); margin-bottom: 20px; }
+    .kv { display: grid; grid-template-columns: 150px 1fr; row-gap: 12px; }
+    .kv .k { color: var(--muted); }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 10px; font-size: 12px; background: #e7f7ef; color: #177245; }
+    .badge.gray { background: #f1f5f9; color: #64748b; }
+    .badge.red { background: #fde8e8; color: #991b1b; }
+    .bar { background: #eef1f6; border-radius: 6px; height: 20px; overflow: hidden; }
+    .bar .fill { height: 100%; background: var(--p); }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .lang { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+    .lang button { padding: 5px 10px; border: 1px solid var(--border); background: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; }
+    .lang button.on { background: var(--p); color: #fff; border-color: var(--p); }
+    .qr { text-align: center; margin-top: 16px; }
+    .qr img { border: 1px solid var(--border); border-radius: 8px; }
+    .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 16px; }
+    .err { text-align: center; padding: 60px 20px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app"><div class="err">加载中…</div></div>
+<script>
+'use strict';
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function qs(o){const p=new URLSearchParams();for(const k in o)if(o[k]!=null&&o[k]!=='')p.set(k,o[k]);const s=p.toString();return s?'?'+s:'';}
+async function api(path,params){const r=await fetch('/api'+path+qs(params));const j=await r.json().catch(()=>({code:1,message:'解析失败'}));if(!j||j.code!==0)throw new Error(j.message||'加载失败');return j.data;}
+
+const path = location.pathname;
+const m = path.match(/^\/(r|b|p)\/([a-f0-9]+)/i);
+const type = m ? m[1] : '';
+const token = m ? m[2] : '';
+
+const I18N = {
+  en:{title:'Battery Digital Product Passport', product:'Product', model:'Model', gtin:'GTIN', batch:'Batch', serial:'Serial Number',
+    capacity:'Capacity', voltage:'Voltage', weight:'Weight', category:'Category', cell:'Cell Model', op:'Economic Operator',
+    status:'Status', soh:'State of Health', soc:'State of Charge', cycles:'Cycle Count', updated:'Last Updated',
+    link:'GS1 Digital Link', demo:'Compliance demo — not an official EU Registry record'},
+  zh:{title:'电池数字产品护照', product:'产品', model:'型号', gtin:'GTIN', batch:'批次', serial:'序列号',
+    capacity:'容量', voltage:'电压', weight:'重量', category:'分类', cell:'电芯型号', op:'经济运营商',
+    status:'状态', soh:'健康度', soc:'电量', cycles:'循环次数', updated:'最近更新',
+    link:'GS1 数字链接', demo:'合规演示 — 非欧盟注册中心官方记录'},
+  de:{title:'Digitaler Produktpass für Batterien', product:'Produkt', model:'Modell', gtin:'GTIN', batch:'Charge', serial:'Seriennummer',
+    capacity:'Kapazität', voltage:'Spannung', weight:'Gewicht', category:'Kategorie', cell:'Zellmodell', op:'Wirtschaftsakteur',
+    status:'Status', soh:'Gesundheitszustand', soc:'Ladezustand', cycles:'Zyklen', updated:'Zuletzt aktualisiert',
+    link:'GS1 Digital Link', demo:'Konformitätsdemo — kein offizieller EU-Register-Eintrag'},
+  fr:{title:'Passeport numérique de produit batterie', product:'Produit', model:'Modèle', gtin:'GTIN', batch:'Lot', serial:'Numéro de série',
+    capacity:'Capacité', voltage:'Tension', weight:'Poids', category:'Catégorie', cell:'Modèle de cellule', op:'Opérateur économique',
+    status:'Statut', soh:'État de santé', soc:'État de charge', cycles:'Cycles', updated:'Dernière mise à jour',
+    link:'Lien numérique GS1', demo:'Démo de conformité — pas un enregistrement officiel UE'}
+};
+let lang = 'en';
+function t(k){return (I18N[lang]||I18N.en)[k]||k;}
+const catLabels = {portable:'Portable', lmt:'LMT', industrial:'Industrial', ev:'EV'};
+const stLabels = {in_stock:'In stock', in_use:'In use', recycled:'Recycled', unknown:'Unknown'};
+
+async function renderReport(){
+  let d; try{ d = await api('/public/report/'+token); }catch(e){ return showErr(e.message); }
+  const st = d.status;
+  const badge = st==='published'?'<span class="badge">已发布</span>':(st==='void'?'<span class="badge red">已作废</span>':'<span class="badge gray">'+esc(st)+'</span>');
+  let fields='';
+  const data=d.data||{};
+  const fmap=[['client','委托单位'],['sampleName','样品名称'],['sampleModel','样品型号'],['model','型号'],['capacity','标称容量'],['voltage','标称电压'],['chemistry','化学体系'],['testItems','检测项目'],['testStandard','检测依据'],['standard','判定标准'],['conclusion','检测结论'],['testDate','检测日期'],['signer','授权签字人']];
+  for(const [k,label] of fmap){ if(data[k]!=null && data[k]!==''){ fields+=`<div class="k">${label}</div><div class="v">${esc(data[k])}</div>`; } }
+  document.getElementById('app').innerHTML = `
+  <div class="card">
+    <h1>检测报告验证</h1>
+    <div class="sub">检验检测报告编号查询（演示）</div>
+    <div class="kv">
+      <div class="k">报告编号</div><div class="v">${esc(d.no)} ${badge}</div>
+      <div class="k">报告标题</div><div class="v">${esc(d.title)}</div>
+      <div class="k">机构名称</div><div class="v">${esc(d.companyName)}</div>
+      <div class="k">报告类型</div><div class="v">${esc(d.typeName)}</div>
+      <div class="k">签发日期</div><div class="v">${esc((d.issuedAt||'').slice(0,10))}</div>
+      ${fields}
+    </div>
+    <div class="qr"><img src="/api/qr?text=${encodeURIComponent(location.href)}&size=220" alt="QR" /><div style="font-size:12px;color:#9ca3af;margin-top:6px">扫码再次验证</div></div>
+    <div class="foot">如对报告有疑问，请联系出具机构：${esc(d.companyPhone||'')}</div>
+  </div>`;
+}
+
+async function renderBattery(passport){
+  let d; try{ d = await api('/public/battery/'+token); }catch(e){ return showErr(e.message); }
+  const dyn = d.dynamic||{};
+  const soh = dyn.stateOfHealthPct==null?null:Number(dyn.stateOfHealthPct);
+  const soc = dyn.stateOfChargePct==null?null:Number(dyn.stateOfChargePct);
+  const gs1 = d.gtin ? ('https://id.gs1.org/01/'+d.gtin+(d.batch?'/10/'+d.batch:'')+(d.serial?'/21/'+d.serial:'')) : '';
+  const langs = ['en','zh','de','fr'];
+  const langBtns = langs.map(l=>`<button class="${l===lang?'on':''}" onclick="setLang('${l}')">${l.toUpperCase()}</button>`).join('');
+  document.getElementById('app').innerHTML = `
+  <div class="card">
+    <div class="row">
+      <h1>${esc(t('title'))}</h1>
+      <div class="lang">${langBtns}</div>
+    </div>
+    <div class="sub">${esc(t('demo'))}</div>
+    <div class="kv">
+      <div class="k">${esc(t('product'))}</div><div class="v">${esc(d.productName)}</div>
+      <div class="k">${esc(t('model'))}</div><div class="v">${esc(d.model)}</div>
+      <div class="k">${esc(t('cell'))}</div><div class="v">${esc(d.cellModel)}</div>
+      <div class="k">${esc(t('gtin'))}</div><div class="v">${esc(d.gtin)}</div>
+      <div class="k">${esc(t('batch'))}</div><div class="v">${esc(d.batch)}</div>
+      <div class="k">${esc(t('serial'))}</div><div class="v">${esc(d.serial)}</div>
+      <div class="k">${esc(t('capacity'))}</div><div class="v">${esc(d.capacity)} mAh</div>
+      <div class="k">${esc(t('voltage'))}</div><div class="v">${esc(d.voltage)} V</div>
+      <div class="k">${esc(t('weight'))}</div><div class="v">${esc(d.weightKg)} kg</div>
+      <div class="k">${esc(t('category'))}</div><div class="v">${esc(catLabels[d.category]||d.category)}</div>
+      <div class="k">${esc(t('op'))}</div><div class="v">${esc(d.companyName)}</div>
+      <div class="k">${esc(t('status'))}</div><div class="v">${esc(stLabels[dyn.status]||dyn.status||'-')}</div>
+      ${soh!=null?`<div class="k">${esc(t('soh'))}</div><div class="v"><div class="bar" style="max-width:220px"><div class="fill" style="width:${Math.min(100,soh)}%"></div></div> ${soh}%</div>`:''}
+      ${soc!=null?`<div class="k">${esc(t('soc'))}</div><div class="v"><div class="bar" style="max-width:220px"><div class="fill" style="width:${Math.min(100,soc)}%"></div></div> ${soc}%</div>`:''}
+      ${dyn.cycleCount!=null?`<div class="k">${esc(t('cycles'))}</div><div class="v">${esc(dyn.cycleCount)}</div>`:''}
+      <div class="k">${esc(t('updated'))}</div><div class="v">${esc((dyn.lastStatusUpdate||'').slice(0,19).replace('T',' '))}</div>
+      ${gs1?`<div class="k">${esc(t('link'))}</div><div class="v" style="word-break:break-all">${esc(gs1)}</div>`:''}
+    </div>
+    <div class="qr"><img src="/api/qr?text=${encodeURIComponent(location.href)}&size=220" alt="QR" /></div>
+    <div class="foot">${passport?'':'<a href="/p/'+token+'">查看完整护照页 →</a>'}</div>
+  </div>`;
+}
+
+function setLang(l){lang=l;renderBattery(path.startsWith('/p/'));}
+function showErr(m){document.getElementById('app').innerHTML='<div class="err">'+esc(m)+'</div>';}
+
+if(type==='r'){ renderReport(); }
+else if(type==='b'){ renderBattery(false); }
+else if(type==='p'){ renderBattery(true); }
+else { showErr('页面不存在'); }
+</script>
+</body>
+</html>
