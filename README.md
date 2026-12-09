@@ -88,7 +88,19 @@ AI 智能体报告、报告识别/清洗（OCR）、报告发布与分发、渠�
 - 后台菜单「电池护照 → 欧盟电池二维码护照」：23 个板块、37 个必填项，顶部进度条 + 左侧板块导航（已填/必填徽章），支持保存草稿、创建/更新并重新签发、二维码下载、符合性声明（DoC）、批量签发 DoC、导出到欧盟登记册（JSON）。
 - 二维码：创建护照时自动生成唯一令牌，二维码指向 `https://<域名>/p/eu/<token>`，扫码后按手机系统语言自动显示 **26 国语言**（欧盟 24 种官方语言 + 冰岛语、挪威语，另含中文），页面顶部可手动切换语言；「我已查阅护照信息」按钮记录扫码确认（国家、语言、时间），后台列表显示扫码次数。
 - 相关接口：`GET /api/eu-passports/schema`、`POST/GET /api/eu-passports`、`GET/PUT /api/eu-passports/:id`、`POST /api/eu-passports/:id/issue|archive`、`GET /api/eu-passports/:id/doc?lang=`、`GET /api/eu-passports/docs?lang=`、`GET /api/eu-passports/export`、`GET /api/public/eu/:token?lang=`、`POST /api/public/eu/:token/confirm`。
-- 说明：本系统生成符合附件XIII结构的数据包与二维码解析页；正式登记仍需通过欧盟 DPP 登记册或授权服务提供商提交。
+- 说明：本系统生成符合附件XIII结构的数据包与二维码解析页；登记册登记见下一节。
+
+## 八之二、提交欧盟 DPP 登记册（DPP Registry）
+
+- 依据：欧盟 DPP 登记册 Service API 1.0.0、Activity Dashboard API 1.0.0、语义数据资源 core 1.0.0 / product batteries 1.0.0（2026-10-30 发布）、Service Account Technical Integration Guide。
+- 前提（系统不能代办）：投放市场的经济运营商须先在登记册开户并完成机构验证，再创建服务账号，取得 Client ID、Key ID 与私钥。登记册官网 <https://registry.product-passport.ec.europa.eu/>，测试环境 <https://registry.acc.product-passport.ec.europa.eu/>。
+- 「登记设置」（`GET/PUT /api/dpp-registry/config`）：选择测试/正式环境，填写护照访问地址、登记人标识、Client ID、Key ID、私钥（PEM，仅保存在服务端，不回传页面）；「保存并测试连接」（`POST /api/dpp-registry/test`）会用服务账号取访问令牌并读取产品组。
+- 机器可读护照数据：登记册按护照地址读取数据。用 `Accept: application/json` 请求 `/p/eu/<token>`（或加 `?format=json`）即返回官方 JSON 格式的护照数据；浏览器打开同一地址仍是多语言护照页。数据由 `lib/eu-dpp-semantic.js` 从护照记录转换，字段名与受控词汇（电池类别、电化学体系、关键原材料、计量单位等）均使用欧盟官方标识。
+- 提交登记（`POST /api/eu-passports/registry-submit`，`{ids}`）：每份护照单独提交，提交前自检登记册要求的数据点，未签发或缺数据的护照会被跳过并列出缺项；预览与自检见 `GET /api/eu-passports/:id/dpp`。
+- 处理结果（`POST /api/eu-passports/:id/registry-refresh`）：查询登记册任务状态与逐项结果，写回护照的 `registry` 字段；列表中「欧盟登记」列显示 未登记 / 登记处理中 / 已登记 / 登记未通过 / 登记异常。
+- 鉴权：OAuth 2.0 `client_credentials` + `private_key_jwt`（ES256/ES384/ES512，断言有效期 60–120 秒），访问令牌在有效期内复用；提交带 `Idempotency-Key` 与 `X-Correlation-Id`。
+- 也可用环境变量配置（优先于页面设置）：`DPP_REGISTRY_ENV`（acc/prod）、`DPP_SA_CLIENT_ID`、`DPP_SA_KID`、`DPP_SA_PRIVATE_KEY`、`DPP_REGISTRANT_ID`、`DPP_PUBLIC_BASE_URL`。
+- 注意：登记是否成功以欧盟登记册的处理结果为准；官方数据点清单仍在更新，登记被拒时按逐项原因补齐后重新提交。
 
 ## 九、报价 · 费用 · 周期 · 报告状态
 

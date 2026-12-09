@@ -44,6 +44,19 @@ function safeJoin(base, urlPath) {
   return target;
 }
 
+// 欧盟登记册按护照地址读取机器可读数据（JSON）；浏览器访问同一地址看到的是护照页面
+function wantsDppJson(req, url) {
+  const f = String(url.searchParams.get('format') || '').toLowerCase();
+  if (['json', 'dpp', 'jsonld'].includes(f)) return true;
+  if (f === 'html') return false;
+  const accept = String(req.headers.accept || '').trim();
+  if (!accept) return false;
+  const types = accept.split(',').map((s) => s.split(';')[0].trim().toLowerCase());
+  if (types.includes('text/html')) return false;
+  // 只有明确要求 JSON 的请求（登记册读取数据）才返回官方数据；其余一律返回护照页面
+  return types.some((t) => t === 'application/json' || t === 'application/ld+json');
+}
+
 async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://' + (req.headers.host || 'localhost')); }
@@ -64,7 +77,16 @@ async function handle(req, res) {
   }
 
   // 公开页（报告验证 / 电池二维码 / 电池护照 / 欧盟电池二维码护照）
-  if (pathname.startsWith('/p/eu/')) return sendFile(res, path.join(PUBLIC_DIR, 'eu-passport.html'));
+  if (pathname.startsWith('/p/eu/')) {
+    const token = pathname.slice('/p/eu/'.length).replace(/\/+$/, '');
+    if (wantsDppJson(req, url)) {
+      const ctx = { path: '/public/eu-dpp/' + token, method: 'GET', query: {}, params: {}, body: {} };
+      return apiHandler(req, res, ctx);
+    }
+    const proto = req.headers['x-forwarded-proto'] || 'http';
+    res.setHeader('Link', '<' + proto + '://' + (req.headers['x-forwarded-host'] || req.headers.host || 'localhost') + '/p/eu/' + token + '?format=json>; rel="describedby"; type="application/json"');
+    return sendFile(res, path.join(PUBLIC_DIR, 'eu-passport.html'));
+  }
   if (pathname.startsWith('/r/') || pathname.startsWith('/b/') || pathname.startsWith('/p/')) {
     return sendFile(res, path.join(PUBLIC_DIR, 'public.html'));
   }

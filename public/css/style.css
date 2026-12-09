@@ -144,5 +144,16 @@ td .ops { display: flex; gap: 6px; flex-wrap: wrap; }
 .eu-hint { background:#ecfdf5; border-left:3px solid #0f766e; color:#065f46; padding:10px 12px; border-radius:6px; font-size:13px; margin-bottom:14px; line-height:1.6 }
 .eu-main .form-item label .en { color:#9ca3af; font-weight:normal; font-size:11px; margin-left:4px }
 .form-item .hint { color:#9ca3af; font-size:11px; margin-top:3px; line-height:1.5 }
+
+/* 欧盟登记册 */
+.reg-box { padding:10px 12px; border-radius:8px; font-size:13px; line-height:1.7; margin-top:10px }
+.reg-box.ok { background:#e7f7ef; color:#14532d; border:1px solid #bbe7cc }
+.reg-box.warn { background:#fffbeb; color:#78350f; border:1px solid #fde68a }
+.reg-box.bad { background:#fde8e8; color:#7f1d1d; border:1px solid #fecaca }
+.reg-box.info { background:#eef2ff; color:#1e3a8a; border:1px solid #c7d2fe }
+.reg-miss { max-height:260px; overflow:auto; margin:0 0 4px; border:1px solid #fde68a; border-top:0; border-radius:0 0 8px 8px }
+.reg-miss > div { display:flex; justify-content:space-between; gap:12px; padding:6px 12px; font-size:13px; color:#78350f; border-top:1px dashed #fde68a }
+.reg-miss a { color:#1d4ed8; white-space:nowrap }
+.reg-pre { max-height:320px; overflow:auto; background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; font-size:11px; line-height:1.5; margin:8px 0 0 }
 .eu-chk { cursor:pointer }
 @media (max-width: 900px) { .eu-layout { grid-template-columns:1fr } .eu-nav { position:static } }

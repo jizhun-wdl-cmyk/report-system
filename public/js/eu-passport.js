@@ -8,11 +8,15 @@ async function euSchema() {
 const INDUSTRY_LABEL = { battery: '电池', electronics: '电子产品', textile: '纺织品', tyre: '轮胎', furniture: '家具', construction: '建筑', chemical: '化学品', toy: '玩具' };
 const EU_STATUS = { draft: ['草稿', 'gray'], active: ['活跃', 'green'], archived: ['已归档', 'red'] };
 function euBadge(v) { const s = EU_STATUS[v] || [v, 'gray']; return `<span class="badge ${s[1]}">${s[0]}</span>`; }
+const EU_REG = { none: ['未登记', 'gray'], processing: ['登记处理中', 'blue'], registered: ['已登记', 'green'], failed: ['登记未通过', 'red'], error: ['登记异常', 'red'] };
+function euRegBadge(s) { const x = EU_REG[s] || EU_REG.none; return `<span class="badge ${x[1]}">${x[0]}</span>`; }
+let EU_JUMP_SEC = '';
 
 async function euListHtml() {
   let list = [];
   try { list = (await API.get('/eu-passports', { pageSize: 200 })).list || []; } catch (e) { return `<div class="empty">${esc(e.message)}</div>`; }
   const total = list.length, active = list.filter((x) => x.status === 'active').length;
+  const registered = list.filter((x) => x.registryState === 'registered').length;
   const req = list.reduce((s, x) => s + ((x.completion && x.completion.required) || 0), 0);
   const filled = list.reduce((s, x) => s + ((x.completion && x.completion.filled) || 0), 0);
   const scans = list.reduce((s, x) => s + ((x.scans && x.scans.length) || 0), 0);
@@ -29,7 +33,9 @@ async function euListHtml() {
         <div class="bar" style="margin-top:4px;width:90px"><div class="fill" style="width:${p}%"></div></div></td>
       <td>${euBadge(r.status)}</td>
       <td>${(r.scans && r.scans.length) || 0}</td>
+      <td><a href="javascript:;" onclick="euReg('${r.id}')" title="欧盟登记">${euRegBadge(r.registryState)}</a></td>
       <td class="ops">
+        <button class="btn sm secondary" onclick="euReg('${r.id}')" title="欧盟登记">🇪🇺</button>
         <a class="btn sm secondary" href="/p/eu/${r.qrToken}" target="_blank" title="护照页">👁</a>
         <button class="btn sm secondary" onclick="euQr('${r.id}')" title="二维码">▣</button>
         <a class="btn sm secondary" href="/api/eu-passports/${r.id}/doc?lang=zh" target="_blank" title="DoC">📑</a>
@@ -37,12 +43,13 @@ async function euListHtml() {
         <button class="btn sm secondary" onclick="go('eu/edit/${r.id}')" title="编辑">✎</button>
         <button class="btn sm danger" onclick="euDel('${r.id}')" title="删除">🗑</button>
       </td></tr>`;
-  }).join('') : `<tr><td colspan="8" class="empty">暂无护照，点击右上角「添加产品」开始创建</td></tr>`;
+  }).join('') : `<tr><td colspan="9" class="empty">暂无护照，点击「添加产品」开始创建</td></tr>`;
   return `
   <div class="cards">
     <div class="stat-card"><div class="num">${total}</div><div class="lbl">产品总数</div></div>
     <div class="stat-card"><div class="num">${active}</div><div class="lbl">活跃护照</div></div>
     <div class="stat-card"><div class="num">${pct}%</div><div class="lbl">必填项完成率</div></div>
+    <div class="stat-card"><div class="num">${registered}</div><div class="lbl">已登记欧盟登记册</div></div>
     <div class="stat-card"><div class="num">${scans}</div><div class="lbl">扫码确认次数</div></div>
   </div>
   <div class="panel">
@@ -50,16 +57,18 @@ async function euListHtml() {
       <div class="title">欧盟电池二维码护照 <small style="font-weight:normal;color:#9ca3af">ESPR (EU) 2024/1781 第13条 · 附件XIII · 电池条例 (EU) 2023/1542</small></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="go('eu/new')">＋ 添加产品</button>
+        <button class="btn" style="background:#1d4ed8" onclick="euRegSubmit()">提交欧盟登记</button>
+        <button class="btn secondary" onclick="euRegConfig()">登记设置</button>
         <button class="btn secondary" onclick="euBatchQr()">下载二维码</button>
         <select id="euDocLang" style="padding:6px;border:1px solid #d1d5db;border-radius:6px">${['en', 'de', 'fr', 'es', 'it', 'nl', 'pl', 'zh'].map((l) => `<option value="${l}">${l.toUpperCase()}</option>`).join('')}</select>
         <a class="btn secondary" href="javascript:;" onclick="euDocs(false)">下载符合性声明</a>
         <button class="btn secondary" onclick="euDocs(true)">批量签发 DoC</button>
-        <a class="btn" style="background:#0f766e" href="/api/eu-passports/export">导出到欧盟登记册</a>
+        <a class="btn secondary" href="/api/eu-passports/export" title="导出护照数据包（JSON）">导出数据包</a>
       </div>
     </div>
     <div class="panel-body">
-      <table><thead><tr><th></th><th>产品标识</th><th>产品</th><th>行业</th><th>合规</th><th>状态</th><th>扫码</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
-      <div style="margin-top:12px;color:#9ca3af;font-size:12px">二维码指向各护照的公开页（/p/eu/…），扫码后按手机系统语言自动显示 26 国语言版本；「导出到欧盟登记册」生成 JSON 数据包，正式登记仍需通过欧盟 DPP 登记册或授权服务提供商提交。</div>
+      <table><thead><tr><th></th><th>产品标识</th><th>产品</th><th>行业</th><th>合规</th><th>状态</th><th>扫码</th><th>欧盟登记</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
+      <div style="margin-top:12px;color:#9ca3af;font-size:12px;line-height:1.7">「提交欧盟登记」：签发护照并补齐登记册要求的数据后，由系统直接提交到欧盟 DPP 登记册（需先在「登记设置」中配置登记册服务账号）。登记册会读取每份护照地址上的官方格式数据并校验，处理结果在护照的「欧盟登记」中查看。勾选护照只提交所选，不勾选则提交全部已签发护照。</div>
     </div>
   </div>`;
 }
@@ -117,7 +126,9 @@ let EU_REC = null, EU_SEC = 'ident';
 async function euEditHtml(id) {
   const schema = await euSchema();
   EU_REC = id ? await API.get('/eu-passports/' + id) : { productName: '', gtin: '', serial: '', batteryId: '', data: {}, status: 'draft', completion: { filled: 0, required: schema.requiredTotal, per: {} } };
-  EU_SEC = 'ident';
+  // 从「欧盟登记」清单跳转过来时，直接定位到需要补填的板块
+  EU_SEC = EU_JUMP_SEC && schema.sections.some((x) => x.id === EU_JUMP_SEC) ? EU_JUMP_SEC : 'ident';
+  EU_JUMP_SEC = '';
   const nav = schema.sections.map((s) => {
     const c = (EU_REC.completion && EU_REC.completion.per[s.id]) || { filled: 0, required: s.req };
     return `<div class="eu-nav-item${s.id === EU_SEC ? ' active' : ''}" onclick="euSec('${s.id}')"><span>${esc(s.title)}</span><span class="eu-badge">${c.required ? c.filled + '/' + c.required : '✓'}</span></div>`;
@@ -215,4 +226,131 @@ async function euSave(issue) {
     } else toast('草稿已保存');
     go('eu/list');
   } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ---------- 欧盟登记册（DPP Registry）---------- */
+const EU_REG_STATUS = { PENDING: '排队中', PROCESSING: '处理中', COMPLETED: '已完成', ERROR: '处理异常' };
+const EU_SUBGROUP = { EV: '电动汽车电池 (EV)', LMT: '轻型交通工具电池 (LMT)', IND: '工业电池 (IND)' };
+
+// 登记册连接设置（服务账号：机构在登记册完成验证后创建）
+async function euRegConfig() {
+  let c;
+  try { c = await API.get('/dpp-registry/config'); } catch (e) { return toast(e.message, 'error'); }
+  const html = `
+  <div style="font-size:12px;color:#6b7280;line-height:1.7;margin-bottom:12px;background:#f8fafc;padding:10px;border-radius:8px">
+    登记册服务账号需要先由投放市场的经济运营商在欧盟 DPP 登记册开户并完成机构验证后创建（<a href="https://registry.product-passport.ec.europa.eu/" target="_blank" rel="noopener">登记册正式环境</a> ·
+    <a href="https://registry.acc.product-passport.ec.europa.eu/" target="_blank" rel="noopener">测试环境</a>）。取得 Client ID、Key ID 与私钥后填入此处；建议先在测试环境走通，再切换正式环境。</div>
+  <div class="form-grid">
+    <div class="form-item"><label>登记环境</label><select id="regEnv">${c.envs.map((e) => `<option value="${e.key}" ${e.key === c.env ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select></div>
+    <div class="form-item"><label>护照访问地址（https）</label><input id="regBase" value="${esc(c.publicBaseUrl || location.origin)}" placeholder="https://report-system-ra7y.onrender.com" /></div>
+    <div class="form-item"><label>登记人标识（registrantIdentity）</label><input id="regRid" value="${esc(c.registrantIdentity)}" placeholder="urn:uuid:…" /></div>
+    <div class="form-item"><label>Client ID（服务账号）</label><input id="regCid" value="${esc(c.clientId)}" /></div>
+    <div class="form-item"><label>Key ID（kid）</label><input id="regKid" value="${esc(c.kid)}" /></div>
+    <div class="form-item"><label>私钥（PEM）${c.hasPrivateKey ? '— 已保存，留空则不修改' : ''}</label><textarea id="regKey" rows="4" placeholder="-----BEGIN PRIVATE KEY-----" style="font-family:monospace;font-size:11px"></textarea></div>
+  </div>
+  <div id="regTest"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+    <button class="btn secondary" onclick="euRegTest()">保存并测试连接</button>
+    <button class="btn" onclick="euRegSave()">保存设置</button>
+  </div>`;
+  showModal('欧盟登记册连接设置', html);
+}
+async function euRegSave() {
+  const body = {
+    env: document.getElementById('regEnv').value,
+    publicBaseUrl: document.getElementById('regBase').value.trim(),
+    registrantIdentity: document.getElementById('regRid').value.trim(),
+    clientId: document.getElementById('regCid').value.trim(),
+    kid: document.getElementById('regKid').value.trim(),
+    privateKey: document.getElementById('regKey').value.trim()
+  };
+  try { await API.put('/dpp-registry/config', body); toast('欧盟登记设置已保存'); return true; }
+  catch (e) { toast(e.message, 'error'); return false; }
+}
+async function euRegTest() {
+  const box = document.getElementById('regTest');
+  box.innerHTML = '<div class="reg-box info">正在连接登记册…</div>';
+  if (!(await euRegSave())) { box.innerHTML = ''; return; }
+  try {
+    const r = await API.post('/dpp-registry/test', {});
+    if (r.ok) {
+      const bat = (r.groups || []).find((g) => g.code === 'BATTERIES');
+      const subs = ((bat && bat.productSubGroups) || []).map((s) => s.code).join('、');
+      box.innerHTML = `<div class="reg-box ok">连接成功（${esc(r.env === 'prod' ? '正式环境' : '测试环境')}）：服务账号验证通过，可登记的产品组 ${subs ? 'BATTERIES（' + esc(subs) + '）' : esc((r.groups || []).map((g) => g.code).join('、') || '—')}。</div>`;
+    } else box.innerHTML = `<div class="reg-box bad">连接失败：${esc(r.message)}${r.correlationId ? '<br>登记册关联编号：' + esc(r.correlationId) : ''}</div>`;
+  } catch (e) { box.innerHTML = `<div class="reg-box bad">连接失败：${esc(e.message)}</div>`; }
+}
+
+// 单份护照：就绪检查、登记册数据预览、提交登记、处理结果
+async function euReg(id) {
+  let d;
+  try { d = await API.get('/eu-passports/' + id + '/dpp'); } catch (e) { return toast(e.message, 'error'); }
+  const r = d.registry;
+  const missing = d.missing || [];
+  const missHtml = d.error
+    ? `<div class="reg-box bad">${esc(d.error)}</div>`
+    : missing.length
+      ? `<div class="reg-box warn">还有 <b>${missing.length}</b> 项登记册要求的数据未就绪，补齐后才能提交：</div>
+         <div class="reg-miss">${missing.map((x) => `<div><span>✗ ${esc(x.label)}</span>${x.k ? `<a href="javascript:;" onclick="euRegFix('${id}','${x.k}')">去补填</a>` : (x.path === 'registrantIdentity' ? `<a href="javascript:;" onclick="euRegConfig()">去设置</a>` : '')}</div>`).join('')}</div>`
+      : `<div class="reg-box ok">登记册要求的 ${d.subgroup ? EU_SUBGROUP[d.subgroup] : ''} 数据已全部就绪。</div>`;
+  const warnHtml = (d.warnings && d.warnings.length) ? `<div class="reg-box warn">${d.warnings.map((w) => '<div>· ' + esc(w) + '</div>').join('')}</div>` : '';
+  const cfgHtml = d.configComplete ? '' : `<div class="reg-box warn">尚未配置登记册服务账号，<a href="javascript:;" onclick="euRegConfig()">去设置</a>。</div>`;
+  const result = r ? euRegResultHtml(r) : '';
+  const canSubmit = d.ok && !d.error && d.registryState !== 'processing';
+  showModal('提交欧盟登记册', `
+  <div style="font-size:13px;margin-bottom:10px">产品 <b>${esc((d.doc && d.doc.manufacturerIdentification && d.doc.manufacturerIdentification.manufacturerName) || '')}</b> · 护照地址 <a href="${esc(d.upi)}?format=json" target="_blank" rel="noopener" style="word-break:break-all">${esc(d.upi)}</a></div>
+  ${cfgHtml}${missHtml}${warnHtml}
+  <details style="margin:12px 0"><summary style="cursor:pointer;color:#374151">登记册读取的护照数据（官方 JSON 格式）</summary>
+    <pre class="reg-pre">${esc(JSON.stringify(d.doc, null, 2))}</pre></details>
+  <div id="regResult">${result}</div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+    ${r && r.taskId ? '<button class="btn secondary" onclick="euRegRefresh(\'' + id + '\')">刷新处理结果</button>' : ''}
+    <button class="btn secondary" onclick="closeModal()">关闭</button>
+    <button class="btn" style="background:#1d4ed8;${canSubmit ? '' : 'opacity:.45;cursor:not-allowed'}" ${canSubmit ? `onclick="euRegSubmit(['${id}'])"` : 'disabled'}>提交到欧盟登记册</button>
+  </div>`);
+}
+function euRegResultHtml(r) {
+  if (!r || !r.taskId) return '';
+  const good = r.outcome === 'SUCCEEDED';
+  const box = r.status === 'COMPLETED' ? (good ? 'ok' : 'bad') : (r.status === 'ERROR' ? 'bad' : 'info');
+  const items = (r.items || []);
+  const itemHtml = items.length ? `<table style="margin-top:8px"><thead><tr><th>#</th><th>护照地址</th><th>登记册返回</th></tr></thead><tbody>${items.map((x) => `<tr><td>${x.index != null ? x.index + 1 : ''}</td><td style="word-break:break-all;max-width:260px;font-size:11px">${esc(x.upi || '-')}</td><td><div>${esc(x.message || '')} <span style="color:#9ca3af">${esc(x.code || '')}</span></div>${(x.details || []).map((d) => `<div style="font-size:11px;color:#991b1b">· ${esc(d.message || '')} ${esc(d.code || '')}</div>`).join('')}</td></tr>`).join('')}</tbody></table>` : '';
+  return `<div class="reg-box ${box}">
+    <div>登记册已受理：任务 <b>${esc(r.taskId)}</b> · 状态 <b>${esc(EU_REG_STATUS[r.status] || r.status || '处理中')}</b>${r.outcome ? ' · 结果 <b>' + (good ? '登记成功' : '未通过') + '</b>' : ''}</div>
+    ${r.outcomeMessage ? `<div style="margin-top:4px">${esc(r.outcomeMessage)} <span style="color:#9ca3af">${esc(r.code || '')}</span></div>` : ''}
+    <div style="margin-top:4px;color:#6b7280;font-size:12px">提交时间 ${esc((r.submittedAt || '').replace('T', ' ').slice(0, 19) || '-')} · 最近查询 ${esc((r.checkedAt || '').replace('T', ' ').slice(0, 19) || '-')}${r.compliant != null ? ' · 合格 ' + r.compliant + ' / 不合格 ' + r.nonCompliant : ''}</div>
+    ${r.lastError ? `<div style="margin-top:4px;color:#991b1b">查询失败：${esc(r.lastError)}</div>` : ''}
+    ${itemHtml}
+  </div>`;
+}
+function euRegFix(id, k) {
+  const sec = EU_SCHEMA.sections.find((s) => s.fields.some((f) => f.k === k)) || EU_SCHEMA.sections.find((s) => s.id === 'ident');
+  EU_JUMP_SEC = sec ? sec.id : 'ident';
+  closeModal();
+  go('eu/edit/' + id);
+}
+async function euRegSubmit(ids) {
+  let targets = [];
+  try {
+    const sel = ids || euSelected();
+    const list = (await API.get('/eu-passports', { pageSize: 200 })).list || [];
+    targets = sel.length ? list.filter((x) => sel.includes(x.id)) : list.filter((x) => x.status === 'active');
+  } catch (e) { return toast(e.message, 'error'); }
+  if (!targets.length) return toast('没有已签发、可提交登记的护照', 'error');
+  if (!confirm('将 ' + targets.length + ' 份护照提交到欧盟登记册？\n提交前系统会逐份检查登记册要求的数据，未就绪的护照会被跳过，并提示缺哪几项。')) return;
+  let r;
+  try { r = await API.post('/eu-passports/registry-submit', { ids: targets.map((x) => x.id) }); } catch (e) { return toast(e.message, 'error'); }
+  const skipped = r.skipped || [], failed = r.failed || [], tasks = r.tasks || [];
+  const html = `
+  <div class="reg-box ${tasks.length ? 'ok' : 'bad'}">登记册已受理 <b>${r.submitted}</b> 份${skipped.length ? '，跳过 ' + skipped.length + ' 份' : ''}${failed.length ? '，提交失败 ' + failed.reduce((s, t) => s + t.count, 0) + ' 份' : ''}。</div>
+  ${tasks.map((t) => `<div style="margin-top:10px;font-size:13px">· ${esc(t.no || '')} ${esc(t.productName || '')}：任务 <b>${esc(t.taskId)}</b>${t.outcome ? '，' + esc(t.outcome === 'SUCCEEDED' ? '登记成功' : '未通过' + (t.outcomeMessage ? '：' + t.outcomeMessage : '')) : '，登记册处理中（可在「欧盟登记」中刷新结果）'}</div>`).join('')}
+  ${failed.map((t) => `<div class="reg-box bad" style="margin-top:10px">${esc(t.no || '')} 提交失败：${esc(t.message)}</div>`).join('')}
+  ${skipped.length ? `<div style="margin-top:12px;font-weight:600">未提交的护照</div><table style="margin-top:6px"><thead><tr><th>护照</th><th>原因</th></tr></thead><tbody>${skipped.map((s) => `<tr><td>${esc(s.no || '')} ${esc(s.productName || '')}</td><td>${esc(s.reason)}</td></tr>`).join('')}</tbody></table>` : ''}
+  <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeModal();reload()">知道了</button></div>`;
+  showModal('提交欧盟登记册结果', html);
+}
+async function euRegRefresh(id) {
+  closeModal();
+  try { await API.post('/eu-passports/' + id + '/registry-refresh', {}); } catch (e) { toast(e.message, 'error'); }
+  euReg(id);
 }
