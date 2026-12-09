@@ -60,7 +60,7 @@ async function euListHtml() {
   </div>
   <div class="panel">
     <div class="panel-head">
-      <div class="title">欧盟电池二维码护照 <small style="font-weight:normal;color:#9ca3af">ESPR (EU) 2024/1781 第13条 · 附件XIII · 电池条例 (EU) 2023/1542</small></div>
+      <div class="title">欧盟电池二维码护照 <small style="font-weight:normal;color:#9ca3af;margin-left:8px">ESPR (EU) 2024/1781 第13条 · 附件XIII · 电池条例 (EU) 2023/1542</small></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="go('eu/new')">＋ 添加产品</button>
         <button class="btn" style="background:#1d4ed8" onclick="euRegSubmit()">提交欧盟登记</button>
@@ -304,7 +304,7 @@ async function euReg(id) {
   const result = r ? euRegResultHtml(r) : '';
   const canSubmit = d.ok && !d.error && d.registryState !== 'processing';
   showModal('提交欧盟登记册', `
-  <div style="font-size:13px;margin-bottom:10px">产品 <b>${esc((d.doc && d.doc.manufacturerIdentification && d.doc.manufacturerIdentification.manufacturerName) || '')}</b> · 护照地址 <a href="${esc(d.upi)}?format=json" target="_blank" rel="noopener" style="word-break:break-all">${esc(d.upi)}</a></div>
+  <div style="font-size:13px;margin-bottom:10px">产品 <b>${esc(d.productName || '')}</b> <span style="color:#6b7280">${esc(d.no || '')}</span> · 制造商 ${esc((d.doc && d.doc.manufacturerIdentification && d.doc.manufacturerIdentification.manufacturerName) || '-')}<br>护照地址 <a href="${esc(d.upi)}?format=json" target="_blank" rel="noopener" style="word-break:break-all">${esc(d.upi)}</a></div>
   ${cfgHtml}${missHtml}${warnHtml}
   <details style="margin:12px 0"><summary style="cursor:pointer;color:#374151">登记册读取的护照数据（官方 JSON 格式）</summary>
     <pre class="reg-pre">${esc(JSON.stringify(d.doc, null, 2))}</pre></details>
