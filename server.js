@@ -7,7 +7,7 @@ const { URL } = require('url');
 const db = require('./lib/db');
 const util = require('./lib/util');
 const { apiHandler } = require('./lib/api');
-const { seedIfEmpty } = require('./lib/seed');
+const { seedIfEmpty, migrateDefaults } = require('./lib/seed');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -63,7 +63,8 @@ async function handle(req, res) {
     return apiHandler(req, res, ctx);
   }
 
-  // 公开页（报告验证 / 电池二维码 / 电池护照）
+  // 公开页（报告验证 / 电池二维码 / 电池护照 / 欧盟电池二维码护照）
+  if (pathname.startsWith('/p/eu/')) return sendFile(res, path.join(PUBLIC_DIR, 'eu-passport.html'));
   if (pathname.startsWith('/r/') || pathname.startsWith('/b/') || pathname.startsWith('/p/')) {
     return sendFile(res, path.join(PUBLIC_DIR, 'public.html'));
   }
@@ -87,6 +88,7 @@ async function main() {
   }
   const storage = await db.init();
   const seeded = seedIfEmpty();
+  migrateDefaults();
   console.log('[system] 存储方式:', storage, seeded ? '(已初始化演示数据)' : '(使用现有数据)');
 
   const server = http.createServer((req, res) => {

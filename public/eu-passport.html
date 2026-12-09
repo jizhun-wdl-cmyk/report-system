@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EU Battery Digital Product Passport</title>
+  <style>
+    :root { --p:#0f766e; --bg:#f3f6f5; --card:#fff; --border:#e2e8f0; --text:#0f172a; --muted:#64748b; --ok:#15803d; --warn:#b45309; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.5; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .top select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 14px; }
+    .hero { background: linear-gradient(135deg, #0b3d91 0%, #0f766e 100%); color: #fff; border-radius: 16px; padding: 22px; margin-bottom: 14px; }
+    .hero .flag { font-size: 30px; }
+    .hero h1 { font-size: 22px; margin: 6px 0 4px; }
+    .hero .sub { opacity: .9; font-size: 13px; }
+    .hero .product { font-size: 18px; font-weight: 700; margin-top: 12px; }
+    .hero .meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; margin-top: 6px; opacity: .95; }
+    .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: rgba(255,255,255,.18); }
+    .tag.ok { background: #bbf7d0; color: #14532d; }
+    .tag.gray { background: #e2e8f0; color: #334155; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 12px; }
+    .card h2 { font-size: 16px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+    .card h2 .n { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: #ccfbf1; color: var(--p); font-size: 12px; font-weight: 700; }
+    .card .ref { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+    .kv { display: grid; grid-template-columns: 42% 1fr; row-gap: 9px; column-gap: 12px; font-size: 14px; }
+    .kv .k { color: var(--muted); }
+    .kv .v { word-break: break-word; }
+    .kv a { color: var(--p); word-break: break-all; }
+    .bar { background: #e2e8f0; border-radius: 6px; height: 10px; overflow: hidden; margin-top: 8px; }
+    .bar .fill { height: 100%; background: var(--p); }
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .summary > div { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; text-align: center; }
+    .summary .num { font-size: 20px; font-weight: 700; }
+    .summary .lbl { font-size: 12px; color: var(--muted); }
+    .flag { width: 54px; height: 36px; border-radius: 4px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+    .flag svg { display: block; width: 100%; height: 100%; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .gallery img { width: 100%; border-radius: 10px; border: 1px solid var(--border); }
+    .confirm { text-align: center; }
+    .confirm button { background: var(--p); color: #fff; border: none; border-radius: 10px; padding: 12px 22px; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .confirm button:disabled { background: #94a3b8; cursor: default; }
+    .confirm .ok { color: var(--ok); font-weight: 600; margin-top: 10px; }
+    .scans { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .qr { display: flex; gap: 14px; align-items: center; }
+    .qr img { width: 96px; height: 96px; border: 1px solid var(--border); border-radius: 8px; }
+    .foot { text-align: center; color: var(--muted); font-size: 12px; margin: 18px 0; line-height: 1.6; }
+    .err { text-align: center; padding: 60px 16px; color: var(--muted); }
+    .pre { white-space: pre-wrap; word-break: break-word; }
+    @media print { .top, .confirm { display: none } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div style="font-weight:600">🇪🇺 EU Battery Passport</div>
+      <select id="lang" onchange="setLang(this.value)"></select>
+    </div>
+    <div id="app"><div class="err">Loading…</div></div>
+  </div>
+<script>
+'use strict';
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function api(path, opts){const r=await fetch(path, opts);const j=await r.json().catch(()=>({code:1,message:'error'}));if(!j||j.code!==0)throw new Error(j.message||'error');return j.data;}
+
+const LANG_NAMES = {bg:'Български',cs:'Čeština',da:'Dansk',de:'Deutsch',el:'Ελληνικά',en:'English',es:'Español',et:'Eesti',fi:'Suomi',fr:'Français',ga:'Gaeilge',hr:'Hrvatski',hu:'Magyar',is:'Íslenska',it:'Italiano',lt:'Lietuvių',lv:'Latviešu',mt:'Malti',nl:'Nederlands',no:'Norsk',pl:'Polski',pt:'Português',ro:'Română',sk:'Slovenčina',sl:'Slovenščina',sv:'Svenska',zh:'中文'};
+const token = location.pathname.split('/').pop();
+const urlLang = new URLSearchParams(location.search).get('lang') || '';
+let D = null, lang = (urlLang && LANG_NAMES[urlLang.toLowerCase()] && urlLang.toLowerCase()) || detectLang(), confirmed = false;
+
+function detectLang(){
+  const c = (navigator.language || 'en').toLowerCase();
+  const base = c.split('-')[0];
+  if (LANG_NAMES[base]) return base;
+  if (base === 'nb' || base === 'nn') return 'no';
+  return 'en';
+}
+function countryFromEnv(){
+  const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop() || '';
+  const map = {Dublin:'IE',Amsterdam:'NL',Brussels:'BE',Luxembourg:'LU',Vienna:'AT',Athens:'GR',Nicosia:'CY',Vilnius:'LT',Riga:'LV',Tallinn:'EE',Helsinki:'FI',Stockholm:'SE',Copenhagen:'DK',Prague:'CZ',Bratislava:'SK',Warsaw:'PL',Budapest:'HU',Ljubljana:'SI',Zagreb:'HR',Bucharest:'RO',Sofia:'BG',Malta:'MT',Valletta:'MT',Madrid:'Spain',Lisbon:'PT',Rome:'IT',Milan:'IT',Berlin:'DE',Munich:'DE',Paris:'FR',Reykjavik:'IS',Oslo:'Norway',Warsaw:'PL',Zurich:'CH',Geneva:'CH',London:'GB',Bucharest:'RO'};
+  if (map[tz]) return map[tz];
+  if (/^Europe\//.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '')) return 'DE';
+  const l = (navigator.language || '').split('-')[1];
+  return l ? l.toUpperCase() : 'OTHER';
+}
+function t(k){return (D && D.i18n && D.i18n[k]) || (D && D.labels && D.labels[k]) || k;}
+
+const VALUE_LABELS = {
+  battery:{zh:'电池',en:'Battery'},electronics:{zh:'电子产品',en:'Electronics'},textile:{zh:'纺织品',en:'Textiles'},tyre:{zh:'轮胎',en:'Tyres'},furniture:{zh:'家具',en:'Furniture'},construction:{zh:'建筑',en:'Construction'},chemical:{zh:'化学品',en:'Chemicals'},toy:{zh:'玩具',en:'Toys'},
+  portable:{zh:'便携式',en:'Portable'},portable_gen:{zh:'便携式（通用型）',en:'Portable (general)'},lmt:{zh:'轻型交通工具电池',en:'LMT'},sli:{zh:'启动/照明/点火电池',en:'SLI'},industrial:{zh:'工业电池',en:'Industrial'},ev:{zh:'电动汽车电池',en:'EV'},
+  'true':{zh:'是',en:'Yes'},'false':{zh:'否',en:'No'},yes:{zh:'是',en:'Yes'},no:{zh:'否',en:'No'},na:{zh:'不适用',en:'Not applicable'},
+  CN:{zh:'中国',en:'China'},DE:{zh:'德国',en:'Germany'},FR:{zh:'法国',en:'France'},NL:{zh:'荷兰',en:'Netherlands'},IT:{zh:'意大利',en:'Italy'},ES:{zh:'西班牙',en:'Spain'},PL:{zh:'波兰',en:'Poland'},BE:{zh:'比利时',en:'Belgium'},SE:{zh:'瑞典',en:'Sweden'},JP:{zh:'日本',en:'Japan'},KR:{zh:'韩国',en:'South Korea'},US:{zh:'美国',en:'United States'},OTHER:{zh:'其他',en:'Other'},
+  active:{zh:'活跃',en:'Active'},draft:{zh:'草稿',en:'Draft'},archived:{zh:'已归档',en:'Archived'}
+};
+function labelFor(k, v){
+  if (v == null || v === '') return '';
+  const s = String(v);
+  if (k === 'rechargeable') return (VALUE_LABELS[s] || {})[lang === 'zh' ? 'zh' : 'en'] || s;
+  return (VALUE_LABELS[s] && (VALUE_LABELS[s][lang === 'zh' ? 'zh' : 'en'])) || s;
+}
+function fmtDate(s){ return s ? String(s).replace('T',' ').slice(0,16) : '-'; }
+function fmtVal(k, v){
+  const s = String(v);
+  if (/^https?:\/\//.test(s)) return `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(s)}</a>`;
+  if (/\n/.test(s) || k === 'materialRows' || k === 'svhcRows' || k === 'importers' || k === 'imageUrls' || k === 'specRows' || k === 'otherDocs') {
+    return `<div class="pre">${esc(s.split('\n').map((l) => l.split('|').map((x) => esc(x.trim())).join(' ｜ ')).join('\n'))}</div>`;
+  }
+  return esc(labelFor(k, s));
+}
+
+async function load(){
+  try { D = await api('/api/public/eu/' + token + '?lang=' + lang); }
+  catch (e) { document.getElementById('app').innerHTML = `<div class="err"><div style="font-size:40px;margin-bottom:12px">⚠️</div>${esc(e.message)}<br><br><a href="javascript:location.reload()" style="color:var(--p)">${lang==='zh'?'重新加载':'Reload'}</a></div>`; return; }
+  document.documentElement.lang = lang;
+  document.title = t('passportTitle') + ' — ' + D.productName;
+  render();
+}
+function render(){
+  const T = D.i18n;
+  const c = D.completion || {filled:0, required:0, pct:0};
+  const statusTag = D.status === 'active' ? `<span class="tag ok">${esc(T.statusActive)}</span>` : `<span class="tag gray">${esc(D.status === 'archived' ? (T.statusIssued) : T.statusDraft)}</span>`;
+  const images = String(D.values.imageUrls || '').split('\n').map((x) => x.trim()).filter((x) => /^https?:\/\//.test(x)).slice(0, 12);
+  const sections = (D.sections || []).map((s, i) => {
+    const rows = s.fields.map((f) => `<div class="k">${esc(D.labels[f.k] || f.k)}</div><div class="v">${fmtVal(f.k, f.v)}</div>`).join('');
+    return `<div class="card"><h2><span class="n">${i + 1}</span>${esc(s.title)}</h2>${s.ref ? `<div class="ref">${esc(s.ref)}</div>` : ''}<div class="kv">${rows}</div></div>`;
+  }).join('');
+  const scans = (D.scans || []).slice().reverse().slice(0, 5).map((s) => `${esc(s.countryName || s.country)} · ${fmtDate(s.at)}`).join('<br>');
+  document.getElementById('app').innerHTML = `
+    <div class="hero">
+      <div class="flag"><svg viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg"><rect width="30" height="20" fill="#003399"/><g fill="#FFCC00"><circle cx="15" cy="4" r="0.9"/><circle cx="15" cy="16" r="0.9"/><circle cx="9" cy="10" r="0.9"/><circle cx="21" cy="10" r="0.9"/><circle cx="12.7" cy="5.3" r="0.9"/><circle cx="17.3" cy="5.3" r="0.9"/><circle cx="12.7" cy="14.7" r="0.9"/><circle cx="17.3" cy="14.7" r="0.9"/><circle cx="10.3" cy="7.3" r="0.9"/><circle cx="10.3" cy="12.7" r="0.9"/><circle cx="19.7" cy="7.3" r="0.9"/><circle cx="19.7" cy="12.7" r="0.9"/></g></svg></div>
+      <h1>${esc(T.passportTitle)}</h1>
+      <div class="sub">${esc(T.subtitle)}</div>
+      <div class="product">${esc(D.productName)} ${statusTag}</div>
+      <div class="meta">
+        <span>GTIN ${esc(D.gtin || '-')}</span>${D.serial ? `<span>${esc(D.serial)}</span>` : ''}
+        <span>${esc(T.lastUpdated)}: ${fmtDate(D.updatedAt)}</span>
+        <span>v${D.version || 1}</span>
+      </div>
+    </div>
+    <div class="summary">
+      <div><div class="num">${c.filled}/${c.required}</div><div class="lbl">${esc(T.required)}</div></div>
+      <div><div class="num">${c.pct || 0}%</div><div class="lbl">${esc(T.filled)}</div></div>
+      <div><div class="num">${(D.scans || []).length}</div><div class="lbl">${esc(T.confirmScan)}</div></div>
+    </div>
+    <div class="card"><div class="qr"><img src="/api/qr?text=${encodeURIComponent(D.qrUrl)}&size=200" alt="QR" /><div><b>${esc(T.passportTitle)}</b><br><span style="font-size:12px;color:var(--muted);word-break:break-all">${esc(D.qrUrl)}</span>${D.companyName ? `<br><span style="font-size:12px;color:var(--muted)">${esc(D.companyName)}${D.companyAddress ? ' · ' + esc(D.companyAddress) : ''}</span>` : ''}</div></div>
+      <div class="bar"><div class="fill" style="width:${c.pct || 0}%"></div></div></div>
+    ${images.length ? `<div class="gallery">${images.map((u) => `<img src="${esc(u)}" alt="" />`).join('')}</div>` : ''}
+    <div class="card confirm">
+      <div style="font-weight:600;margin-bottom:6px">${esc(T.verifyLabel)}</div>
+      <button id="confirmBtn" onclick="doConfirm()" ${confirmed || D.status !== 'active' ? 'disabled' : ''}>${esc(T.confirmScan)}</button>
+      <div id="confirmMsg" class="ok"></div>
+      ${scans ? `<div class="scans">${esc(T.confirmTime)}:<br>${scans}</div>` : ''}
+    </div>
+    ${sections}
+    <div class="foot">${esc(T.disclaimer)}<br>ESPR (EU) 2024/1781 · Battery Regulation (EU) 2023/1542</div>`;
+  const sel = document.getElementById('lang');
+  sel.innerHTML = Object.keys(LANG_NAMES).map((c) => `<option value="${c}" ${c === lang ? 'selected' : ''}>${LANG_NAMES[c]}</option>`).join('');
+}
+function setLang(l){ lang = l; try { history.replaceState(null, '', '?lang=' + l); } catch (e) {} load(); }
+async function doConfirm(){
+  const btn = document.getElementById('confirmBtn'); btn.disabled = true;
+  try {
+    const r = await api('/api/public/eu/' + token + '/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ country: countryFromEnv(), lang, city: '' }) });
+    confirmed = true;
+    document.getElementById('confirmMsg').textContent = (D.i18n.confirmOk || 'Scan confirmed in') + ' ' + (r.countryName || r.country || '') + ' · ' + new Date().toLocaleString();
+    D.scans = (D.scans || []).concat([r.confirmed]);
+  } catch (e) { btn.disabled = false; document.getElementById('confirmMsg').textContent = e.message; }
+}
+load();
+</script>
+</body>
+</html>

@@ -21,12 +21,14 @@ function fmtDateD(iso) {
 
 const STATUS = {
   active: ['启用', 'green'], inactive: ['停用', 'gray'],
-  draft: ['草稿', 'gray'], pending: ['待审核', 'orange'], published: ['已发布', 'green'], void: ['已作废', 'red'],
+  draft: ['草稿', 'gray'], pending: ['待审核', 'orange'], published: ['已签发', 'green'], void: ['已作废', 'red'],
+  sent: ['已发送', 'blue'], accepted: ['已接受', 'green'], rejected: ['已驳回', 'red'], expired: ['已过期', 'gray'], archived: ['已归档', 'gray'],
   unassigned: ['待分配', 'orange'], in_progress: ['进行中', 'blue'], done: ['已完成', 'green'],
   paid: ['已收款', 'green'], unpaid: ['待收款', 'orange'], issued: ['已开票', 'blue'],
   received: ['已收样', 'blue'], testing: ['检测中', 'blue'],
   in_stock: ['在库', 'gray'], in_use: ['使用中', 'blue'], recycled: ['已回收', 'green'],
-  high: ['高', 'red'], medium: ['中', 'orange'], low: ['低', 'gray']
+  high: ['高', 'red'], medium: ['中', 'orange'], low: ['低', 'gray'],
+  standard: ['标准', 'blue'], expedited: ['加急', 'red']
 };
 function badge(v) {
   const s = STATUS[v] || [v || '-', 'gray'];
@@ -96,18 +98,21 @@ const SCHEMAS = {
   },
   cases: {
     title: '工程案件', api: 'cases', perm: 'engineering',
-    columns: [['no', '案件编号'], ['title', '案件名称'], ['status', '状态'], ['priority', '优先级'], ['deadline', '截止']],
+    columns: [['no', '案件编号'], ['title', '案件名称'], ['status', '状态'], ['priority', '优先级'], ['cycleDays', '周期(天)'], ['fee', '费用(元)'], ['deadline', '截止']],
     fields: [
       { k: 'title', label: '案件名称', type: 'text', req: true },
       { k: 'customerId', label: '客户', type: 'select', optionsFrom: 'customers' },
       { k: 'productId', label: '产品', type: 'select', optionsFrom: 'products' },
+      { k: 'quotationId', label: '关联报价单', type: 'select', optionsFrom: 'quotations' },
       { k: 'assigneeId', label: '负责人', type: 'select', optionsFrom: 'users' },
       { k: 'status', label: '状态', type: 'select', options: OPTS.caseStatus },
       { k: 'priority', label: '优先级', type: 'select', options: OPTS.priority },
+      { k: 'cycleDays', label: '检测周期（工作日）', type: 'number' },
+      { k: 'fee', label: '案件费用（元）', type: 'number' },
       { k: 'deadline', label: '截止日期', type: 'date' },
       { k: 'remark', label: '备注', type: 'textarea', full: true }
     ],
-    col: { deadline: fmtDateD, status: badge, priority: (v) => badge(v) }
+    col: { deadline: fmtDateD, status: badge, priority: (v) => badge(v), fee: (v) => (v == null ? '-' : v), cycleDays: (v) => (v == null ? '-' : v) }
   },
   samples: {
     title: '样品资料', api: 'samples', perm: 'engineering',
@@ -121,23 +126,19 @@ const SCHEMAS = {
     col: { status: badge }
   },
   quotations: {
-    title: '报价单', api: 'quotations', perm: 'sales',
-    columns: [['no', '单号'], ['totalAmount', '金额'], ['status', '状态'], ['createdAt', '创建时间']],
-    fields: [
-      { k: 'customerId', label: '客户', type: 'select', optionsFrom: 'customers', req: true },
-      { k: 'totalAmount', label: '金额（元）', type: 'number' },
-      { k: 'status', label: '状态', type: 'select', options: [['pending', '待审核'], ['approved', '已审核'], ['rejected', '已驳回']] },
-      { k: 'remark', label: '说明', type: 'textarea', full: true }
-    ],
-    col: { createdAt: fmtDate, status: badge }
+    title: '报价单', api: 'quotations', perm: 'sales', customForm: true,
+    columns: [['no', '单号'], ['customerId', '客户'], ['grandTotal', '合计(元)'], ['cycleDays', '标准周期'], ['deliveryDays', '交付(天)'], ['urgency', '加急'], ['validUntil', '有效期'], ['status', '状态']],
+    fields: [],
+    col: { customerId: (v) => esc(customerName(v)), grandTotal: (v) => (v == null ? '-' : v), cycleDays: (v) => (v ? v + ' 天' : '-'), deliveryDays: (v) => (v ? v + ' 天' : '-'), urgency: badge, validUntil: fmtDateD, status: badge }
   },
   contracts: {
     title: '销售合同', api: 'contracts', perm: 'sales',
     columns: [['no', '合同号'], ['totalAmount', '金额'], ['status', '状态']],
     fields: [
       { k: 'customerId', label: '客户', type: 'select', optionsFrom: 'customers', req: true },
+      { k: 'quotationId', label: '关联报价单', type: 'select', optionsFrom: 'quotations' },
       { k: 'totalAmount', label: '金额（元）', type: 'number' },
-      { k: 'status', label: '状态', type: 'select', options: [['active', '履行中'], ['done', '已完成'], ['void', '已作废']] },
+      { k: 'status', label: '状态', type: 'select', options: [['active', '进行中'], ['done', '已完成'], ['void', '已作废']] },
       { k: 'remark', label: '备注', type: 'textarea', full: true }
     ],
     col: { status: badge }
@@ -172,7 +173,7 @@ const SCHEMAS = {
       { k: 'customerId', label: '客户', type: 'select', optionsFrom: 'customers' },
       { k: 'type', label: '类型', type: 'select', options: [['out', '销项'], ['in', '进项']] },
       { k: 'amount', label: '金额（元）', type: 'number' },
-      { k: 'status', label: '状态', type: 'select', options: [['issued', '已开票'], ['pending', '待开票']] },
+      { k: 'status', label: '状态', type: 'select', options: [['pending', '待开票'], ['issued', '已开票']] },
       { k: 'remark', label: '备注', type: 'textarea', full: true }
     ],
     col: { status: badge }
@@ -187,13 +188,23 @@ const SCHEMAS = {
       { k: 'remark', label: '备注', type: 'text' }
     ]
   },
+  reports: {
+    title: '检测报告', api: 'reports', perm: 'report', readonly: true,
+    columns: [['no', '报告编号'], ['title', '标题'], ['typeId', '类型'], ['fee', '费用(元)'], ['cycleDays', '周期(天)'], ['dueDate', '应交日期'], ['status', '状态'], ['urgency', '加急']],
+    fields: [],
+    col: { status: badge, urgency: badge, typeId: (v) => esc(typeName(v)), fee: (v) => (v == null ? '-' : v), cycleDays: (v) => (v == null ? '-' : v) }
+  },
   reportTypes: {
     title: '报告类型', api: 'reportTypes', perm: 'report',
-    columns: [['code', '代码'], ['name', '类型名称'], ['category', '分类'], ['status', '状态']],
+    columns: [['code', '代码'], ['name', '类型名称'], ['category', '分类'], ['defaultFee', '标准费用'], ['defaultCycleDays', '标准周期(天)'], ['status', '状态']],
     fields: [
       { k: 'code', label: '代码', type: 'text', req: true },
       { k: 'name', label: '类型名称', type: 'text', req: true },
       { k: 'category', label: '分类', type: 'select', options: [['general', '通用'], ['battery', '电池'], ['safety', '安规'], ['emc', 'EMC'], ['chemical', '化学']] },
+      { k: 'defaultFee', label: '标准费用（元）', type: 'number' },
+      { k: 'defaultCycleDays', label: '标准周期（工作日）', type: 'number' },
+      { k: 'expeditedFee', label: '加急费用（元）', type: 'number' },
+      { k: 'expeditedCycleDays', label: '加急周期（工作日）', type: 'number' },
       { k: 'status', label: '状态', type: 'select', options: OPTS.active }
     ],
     col: { status: badge }
@@ -359,12 +370,19 @@ const SCHEMAS = {
 
 let roleCache = [];
 let userCache = [];
+const lookupCache = { reportTypes: [], customers: [], cases: [] };
 async function ensureLookup() {
   if (!roleCache.length) { try { roleCache = (await API.get('/roles', { pageSize: 200 })).list || []; } catch (e) { roleCache = []; } }
   if (!userCache.length) { try { userCache = (await API.get('/users', { pageSize: 200 })).list || []; } catch (e) { userCache = []; } }
+  for (const col of Object.keys(lookupCache)) {
+    if (!lookupCache[col].length) { try { lookupCache[col] = (await API.get('/' + col, { pageSize: 200 })).list || []; } catch (e) { lookupCache[col] = []; } }
+  }
 }
 function roleName(id) { const r = roleCache.find((x) => x.id === id); return r ? r.name : (id || ''); }
 function userName(id) { const u = userCache.find((x) => x.id === id); return u ? u.name : (id || ''); }
+function typeName(id) { const r = lookupCache.reportTypes.find((x) => x.id === id); return r ? r.name : (id || ''); }
+function customerName(id) { const r = lookupCache.customers.find((x) => x.id === id); return r ? r.name : (id || ''); }
+function fmtMoney(v) { return (v == null || v === '') ? '-' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
 
 /* ============ 菜单 ============ */
 function menuGroups() {
@@ -392,6 +410,7 @@ function menuGroups() {
       { label: '报告类型', route: 'list/reportTypes', ic: '🏷️', perm: 'report' }
     ] },
     { title: '电池护照', items: [
+      { label: '欧盟电池二维码护照', route: 'eu/list', ic: '🇪🇺', perm: 'battery' },
       { label: '电池产品', route: 'list/batteries', ic: '🔋', perm: 'battery' },
       { label: '批量序列号', route: 'battery/serials', ic: '🔢', perm: 'battery' },
       { label: '二维码模板', route: 'list/batteryTemplates', ic: '🎨', perm: 'battery' },
@@ -482,8 +501,7 @@ function renderShell() {
   for (const g of groups) {
     menuHtml += `<div class="menu-group"><div class="group-title">${esc(g.title)}</div>`;
     for (const it of g.items) {
-      const active = h === it.route ? ' active' : '';
-      menuHtml += `<div class="menu-item${active}" onclick="go('${it.route}')"><span class="ic">${it.ic}</span>${esc(it.label)}</div>`;
+      const active = h === it.route ? ' active' : '';      menuHtml += `<div class="menu-item${active}" onclick="go('${it.route}')"><span class="ic">${it.ic}</span>${esc(it.label)}</div>`;
     }
     menuHtml += '</div>';
   }
@@ -558,8 +576,11 @@ async function renderView() {
     view.innerHTML = await listHtml(h.key);
   } else if (h.top === 'form' && SCHEMAS[h.key]) {
     crumb = SCHEMAS[h.key].title;
-    view.innerHTML = await formHtml(h.key, h.id);
-  } else if (h.top === 'report' && h.key === 'generate') { crumb = '单份生成'; view.innerHTML = await reportGenerateHtml(); renderTypeFields(); }
+    view.innerHTML = SCHEMAS[h.key].customForm ? await quotationFormHtml(h.id) : await formHtml(h.key, h.id);
+    if (SCHEMAS[h.key].customForm) quotationCalc();
+  } else if (h.top === 'eu' && h.key === 'list') { crumb = '欧盟电池二维码护照'; view.innerHTML = await euListHtml(); }
+  else if (h.top === 'eu' && (h.key === 'new' || h.key === 'edit')) { crumb = h.key === 'new' ? '添加欧盟电池护照' : '编辑欧盟电池护照'; view.innerHTML = await euEditHtml(h.id); euRenderSection(); }
+  else if (h.top === 'report' && h.key === 'generate') { crumb = '单份生成'; view.innerHTML = await reportGenerateHtml(); renderTypeFields(); }
   else if (h.top === 'report' && h.key === 'batch') { crumb = '批量生成'; view.innerHTML = await reportBatchHtml(); }
   else if (h.top === 'report' && h.key === 'statistics') { crumb = '报告统计'; view.innerHTML = await reportStatisticsHtml(); }
   else if (h.top === 'battery' && h.key === 'serials') { crumb = '批量序列号'; view.innerHTML = await batterySerialsHtml(); }
@@ -572,28 +593,40 @@ async function renderView() {
 
 /* ============ 工作台 ============ */
 async function dashboardHtml() {
-  let counts, recent;
-  try { const d = await API.get('/dashboard'); counts = d.counts; recent = d.recentReports || []; }
+  let counts, recent, todos = {}, finance = {};
+  try { const d = await API.get('/dashboard'); counts = d.counts; recent = d.recentReports || []; todos = d.todos || {}; finance = d.finance || {}; }
   catch (e) { return `<div class="empty">${esc(e.message)}</div>`; }
   const items = [
     ['报告', counts.reports, 'list/reports'], ['案件', counts.cases, 'list/cases'],
-    ['客户', counts.customers, 'list/customers'], ['电池', counts.batteries, 'list/batteries'],
+    ['客户', counts.customers, 'list/customers'], ['欧盟护照', counts.euPassports, 'eu/list'],
     ['收款', counts.payments, 'list/payments'], ['报价单', counts.quotations, 'list/quotations']
   ];
   const cards = items.map((x) => `<div class="stat-card" style="cursor:pointer" onclick="go('${x[2]}')"><div class="num">${x[1]}</div><div class="lbl">${x[0]}</div></div>`).join('');
-  let rows = '<tr><td colspan="4" class="empty">暂无报告</td></tr>';
+  const todoItems = [
+    ['待处理报价', todos.pendingQuotations, 'list/quotations'], ['待审核/草稿报告', todos.draftReports, 'list/reports'],
+    ['超期案件', todos.overdueCases, 'list/cases'], ['超期未交报告', todos.overdueReports, 'list/reports']
+  ];
+  const finItems = [['本月报价合计（元）', fmtMoney(finance.monthQuotationTotal)], ['已成交金额（元）', fmtMoney(finance.acceptedTotal)], ['报告费用合计（元）', fmtMoney(finance.reportFeeTotal)], ['已收款 / 待付款（元）', fmtMoney(finance.collected) + ' / ' + fmtMoney(finance.payable)]];
+  let rows = '<tr><td colspan="5" class="empty">暂无报告</td></tr>';
   if (recent.length) {
     rows = recent.map((r) => `<tr>
       <td>${esc(r.no)}</td><td>${esc(r.title)}</td><td>${badge(r.status)}</td>
+      <td>${r.dueDate ? esc(r.dueDate) + (r.urgency === 'expedited' ? ' <span class="badge red">加急</span>' : '') : '-'}</td>
       <td>${fmtDate(r.createdAt)}</td>
       <td class="ops"><button class="btn sm secondary" onclick="showReport('${r.id}')">查看</button></td>
     </tr>`).join('');
   }
   return `
   <div class="cards">${cards}</div>
+  <div class="cards">
+    ${todoItems.map((x) => `<div class="stat-card" style="cursor:pointer;${x[1] ? 'border-left:3px solid #f59e0b' : ''}" onclick="go('${x[2]}')"><div class="num">${x[1]}</div><div class="lbl">${x[0]}</div></div>`).join('')}
+  </div>
+  <div class="cards">
+    ${finItems.map((x) => `<div class="stat-card"><div class="num" style="font-size:18px">${x[1]}</div><div class="lbl">${x[0]}</div></div>`).join('')}
+  </div>
   <div class="panel">
     <div class="panel-head"><div class="title">最近报告</div><button class="btn sm secondary" onclick="go('list/reports')">全部报告</button></div>
-    <table><thead><tr><th>报告编号</th><th>标题</th><th>状态</th><th>时间</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>报告编号</th><th>标题</th><th>状态</th><th>应交日期</th><th>时间</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
   </div>`;
 }
 
@@ -633,10 +666,26 @@ async function listHtml(key) {
 function rowOps(key, r) {
   if (key === 'reports') {
     let ops = `<button class="btn sm secondary" onclick="showReport('${r.id}')">查看</button>`;
-    if (r.status === 'draft') ops += `<button class="btn sm" onclick="publishReport('${r.id}')">发布</button>`;
-    if (r.status === 'published') ops += `<button class="btn sm danger" onclick="voidReport('${r.id}')">作废</button>`;
-    ops += `<button class="btn sm secondary" onclick="showQr('/r/${r.qrToken}')">二维码</button>`;
+    if (r.status === 'draft') ops += `<button class="btn sm" onclick="submitReport('${r.id}')">提交审核</button>`;
+    if (r.status === 'pending') ops += `<button class="btn sm" style="background:#0f766e" onclick="publishReport('${r.id}')">签发</button>`;
+    if (r.status === 'draft' || r.status === 'pending' || r.status === 'published') ops += `<button class="btn sm danger" onclick="voidReport('${r.id}')">作废</button>`;
+    if (r.status === 'published') ops += `<button class="btn sm secondary" onclick="showQr('/r/${r.qrToken}')">二维码</button>`;
     return ops;
+  }
+  if (key === 'quotations') {
+    const st = (s, label, cls) => `<button class="btn sm ${cls || 'secondary'}" onclick="setStatus('quotations','${r.id}','${s}')">${label}</button>`;
+    let ops = `<button class="btn sm secondary" onclick="editForm('quotations','${r.id}')">编辑</button>`;
+    if (r.status === 'draft' || r.status === 'pending') ops += st('sent', '发送');
+    if (r.status === 'pending') ops += st('rejected', '驳回', 'danger');
+    if (r.status === 'sent') ops += st('accepted', '客户接受', '') + st('rejected', '客户拒绝', 'danger') + st('expired', '过期');
+    if (r.status === 'accepted') ops += st('done', '转合同/完成');
+    ops += `<button class="btn sm secondary" onclick="quotationPrint('${r.id}')">打印</button>`;
+    return ops;
+  }
+  if (key === 'cases') {
+    return `<button class="btn sm secondary" onclick="editForm('cases','${r.id}')">编辑</button>
+      ${r.status !== 'done' ? `<button class="btn sm secondary" onclick="setStatus('cases','${r.id}','done')">完成</button>` : ''}
+      <button class="btn sm danger" onclick="delRow('cases','${r.id}')">删除</button>`;
   }
   if (key === 'batteries') {
     return `<button class="btn sm secondary" onclick="editForm('batteries','${r.id}')">编辑</button>
@@ -718,27 +767,42 @@ async function reportGenerateHtml() {
   let typeSel = '<select id="rtSel" onchange="renderTypeFields()">';
   for (const t of types) typeSel += `<option value="${t.id}">${esc(t.name)}</option>`;
   typeSel += '</select>';
+  const caseOpts = '<option value="">不关联</option>' + lookupCache.cases.map((c) => `<option value="${c.id}">${esc(c.no || '')} ${esc(c.title)}</option>`).join('');
   return `
   <div class="panel"><div class="panel-head"><div class="title">单份报告生成</div></div><div class="panel-body">
-    <div class="form-item"><label>报告类型</label>${typeSel}</div>
+    <div class="form-grid">
+      <div class="form-item"><label>报告类型</label>${typeSel}</div>
+      <div class="form-item"><label>加急程度（决定费用与周期）</label><select id="rtUrgency" onchange="renderCosting()"><option value="standard">标准周期</option><option value="expedited">加急（周期减半，加急费）</option></select></div>
+      <div class="form-item"><label>关联案件</label><select id="rtCase">${caseOpts}</select></div>
+      <div class="form-item"><label>费用 / 周期 / 应交日期</label><div id="rtCost" class="hint">—</div></div>
+    </div>
     <div id="rtFields">加载中…</div>
   </div></div>`;
+}
+
+function renderCosting() {
+  const sel = document.getElementById('rtSel'), urg = document.getElementById('rtUrgency'), box = document.getElementById('rtCost');
+  if (!sel || !box) return;
+  const t = lookupCache.reportTypes.find((x) => x.id === sel.value) || {};
+  const exp = urg && urg.value === 'expedited';
+  const fee = exp ? (t.expeditedFee || Math.round((t.defaultFee || 0) * 1.5)) : (t.defaultFee || 0);
+  const cycle = exp ? (t.expeditedCycleDays || Math.ceil((t.defaultCycleDays || 0) / 2)) : (t.defaultCycleDays || 0);
+  const d = new Date(); d.setDate(d.getDate() + cycle);
+  box.innerHTML = `<b style="color:#0f766e;font-size:15px">¥ ${fmtMoney(fee)}</b> ｜ 标准 ${t.defaultCycleDays || '-'} 天${exp ? ' → 加急 ' + cycle + ' 天' : '（' + cycle + ' 个工作日）'} ｜ 应交 <b>${cycle ? d.toISOString().slice(0, 10) : '-'}</b>`;
 }
 
 async function renderTypeFields() {
   const sel = document.getElementById('rtSel');
   const box = document.getElementById('rtFields');
   if (!sel || !box) return;
-  let types = [];
-  try { types = (await API.get('/reportTypes', { pageSize: 200 })).list || []; } catch (e) {}
+  renderCosting();
+  let types = lookupCache.reportTypes;
   const t = types.find((x) => x.id === sel.value);
   if (!t) { box.innerHTML = ''; return; }
-  let html = `<div class="form-item"><label>报告标题</label><input name="title" value="${esc(t.name)}" /></div>
-    <div class="form-item"><label>客户</label><select name="customerId"><option value="">请选择</option></select></div>`;
-  html += '<div class="form-grid">';
-  const custs = (await API.get('/customers', { pageSize: 200 })).list || [];
-  const custOpts = custs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  html = html.replace('<select name="customerId"><option value="">请选择</option></select>', `<select name="customerId"><option value="">请选择</option>${custOpts}</select>`);
+  const custOpts = lookupCache.customers.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  let html = `<div class="form-grid">
+    <div class="form-item"><label>报告标题</label><input name="title" value="${esc(t.name)}" /></div>
+    <div class="form-item"><label>客户</label><select name="customerId"><option value="">请选择</option>${custOpts}</select></div>`;
   for (const f of (t.fields || [])) {
     html += `<div class="form-item${f.type === 'textarea' ? ' full' : ''}"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>`;
     if (f.type === 'textarea') html += `<textarea name="data_${f.key}" rows="3"></textarea>`;
@@ -747,11 +811,11 @@ async function renderTypeFields() {
     html += '</div>';
   }
   html += '</div>';
-  html += `<div style="margin-top:16px"><button class="btn" onclick="doGenerateReport()">生成报告</button></div>`;
+  html += `<div style="margin-top:16px;display:flex;gap:10px"><button class="btn" onclick="doGenerateReport()">生成报告（草稿）</button><button class="btn secondary" onclick="doGenerateReport(true)">生成并提交审核</button></div>`;
   box.innerHTML = html;
 }
 
-async function doGenerateReport() {
+async function doGenerateReport(submit) {
   const sel = document.getElementById('rtSel');
   const box = document.getElementById('rtFields');
   const typeId = sel.value;
@@ -762,9 +826,13 @@ async function doGenerateReport() {
   data.customerId = cEl ? cEl.value : '';
   const inputs = box.querySelectorAll('[name^="data_"]');
   for (const el of inputs) data[el.name.slice(5)] = el.value;
+  const missing = ((lookupCache.reportTypes.find((x) => x.id === typeId) || {}).fields || []).filter((f) => f.required && !data[f.key]).map((f) => f.label);
+  if (missing.length) { toast('必填项未填：' + missing.join('、'), 'error'); return; }
   try {
-    await API.post('/reports/generate', { typeId, data });
-    toast('生成成功'); go('list/reports');
+    const r = await API.post('/reports/generate', { typeId, data, urgency: document.getElementById('rtUrgency').value, caseId: document.getElementById('rtCase').value });
+    if (submit) await API.post('/reports/' + r.id + '/submit');
+    toast('已生成 ' + r.no + '（费用 ¥' + fmtMoney(r.fee) + '，周期 ' + r.cycleDays + ' 天，应交 ' + r.dueDate + '）');
+    go('list/reports');
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -871,9 +939,12 @@ async function showReport(id) {
   let type;
   try { type = await API.get('/reportTypes/' + r.typeId); } catch (e) { type = null; }
   const fields = (type && type.fields) || [];
-  let kv = `<div class="kv"><div class="k">报告编号</div><div class="v">${esc(r.no)}</div>
-    <div class="k">状态</div><div class="v">${badge(r.status)}</div>
-    <div class="k">报告类型</div><div class="v">${esc(type ? type.name : '')}</div></div>`;
+  const hist = (r.history || []).map((h) => `<div style="font-size:12px;color:#6b7280">${fmtDate(h.at)} · ${({ create: '生成', submit: '提交审核', publish: '签发', void: '作废' })[h.action] || h.action} · ${esc(h.by || '')}</div>`).join('');
+  let kv = `<div class="kv"><div class="k">报告编号</div><div class="v">${esc(r.no)}　${badge(r.status)}</div>
+    <div class="k">报告类型</div><div class="v">${esc(type ? type.name : '')}</div>
+    <div class="k">费用 / 周期 / 应交</div><div class="v">¥ ${fmtMoney(r.fee)} ｜ ${r.cycleDays || '-'} 个工作日 ｜ ${esc(r.dueDate || '-')} ${r.urgency === 'expedited' ? badge('expedited') : ''}</div>
+    <div class="k">关联案件</div><div class="v">${esc((lookupCache.cases.find((c) => c.id === r.caseId) || {}).no || '-')}</div>
+    <div class="k">流程记录</div><div class="v">${hist || '-'}</div></div>`;
   if (r.data && fields.length) {
     kv += '<div style="margin-top:12px" class="kv">';
     for (const f of fields) {
@@ -892,10 +963,116 @@ async function showReport(id) {
 }
 
 async function publishReport(id) {
-  try { await API.post('/reports/' + id + '/publish'); toast('已发布'); reload(); } catch (e) { toast(e.message, 'error'); }
+  try { await API.post('/reports/' + id + '/publish'); toast('已签发，二维码验证页生效'); reload(); } catch (e) { toast(e.message, 'error'); }
+}
+async function submitReport(id) {
+  try { await API.post('/reports/' + id + '/submit'); toast('已提交审核'); reload(); } catch (e) { toast(e.message, 'error'); }
 }
 async function voidReport(id) {
+  if (!confirm('确认作废该报告？')) return;
   try { await API.post('/reports/' + id + '/void'); toast('已作废'); reload(); } catch (e) { toast(e.message, 'error'); }
+}
+async function setStatus(col, id, status) {
+  try { await API.post('/' + col + '/' + id + '/status', { status }); toast('状态已更新'); reload(); } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ 报价单（费用 / 周期）============ */
+async function quotationFormHtml(id) {
+  let rec = { customerId: '', urgency: 'standard', items: [{ name: '', qty: 1, unitPrice: '', cycleDays: '' }], remark: '', validUntil: '' };
+  if (id) { try { rec = await API.get('/quotations/' + id); } catch (e) { return `<div class="empty">${esc(e.message)}</div>`; } }
+  if (!Array.isArray(rec.items) || !rec.items.length) rec.items = [{ name: '', qty: 1, unitPrice: '', cycleDays: '' }];
+  const custOpts = lookupCache.customers.map((c) => `<option value="${c.id}" ${rec.customerId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  const rowHtml = (it, i) => `<tr>
+    <td><input style="width:100%" name="it_name_${i}" value="${esc(it.name)}" placeholder="如 UN38.3 全项（T1-T8）" oninput="quotationCalc()" /></td>
+    <td><input style="width:70px" type="number" name="it_qty_${i}" value="${esc(it.qty)}" oninput="quotationCalc()" /></td>
+    <td><input style="width:110px" type="number" name="it_price_${i}" value="${esc(it.unitPrice)}" oninput="quotationCalc()" /></td>
+    <td><input style="width:80px" type="number" name="it_cycle_${i}" value="${esc(it.cycleDays)}" placeholder="天" oninput="quotationCalc()" /></td>
+    <td><button type="button" class="btn sm danger" onclick="this.closest('tr').remove();quotationCalc()">删除</button></td></tr>`;
+  return `
+  <div class="panel"><div class="panel-head"><div class="title">${id ? '编辑' : '新增'}报价单 <span style="color:#9ca3af;font-size:12px;font-weight:normal">${esc(rec.no || '')}</span></div>
+    <button class="btn sm secondary" onclick="go('list/quotations')">返回</button></div>
+  <div class="panel-body">
+    <form onsubmit="return quotationSave(event,'${id || ''}')">
+      <div class="form-grid">
+        <div class="form-item"><label>客户 *</label><select id="qtCustomer">${custOpts}</select></div>
+        <div class="form-item"><label>加急程度</label><select id="qtUrgency" onchange="quotationCalc()"><option value="standard" ${rec.urgency !== 'expedited' ? 'selected' : ''}>标准</option><option value="expedited" ${rec.urgency === 'expedited' ? 'selected' : ''}>加急（周期减半，加收 30%）</option></select></div>
+        <div class="form-item"><label>报价有效期至</label><input type="date" id="qtValid" value="${esc(rec.validUntil || '')}" /></div>
+        <div class="form-item"><label>状态</label><div>${badge(rec.status || 'draft')}</div></div>
+      </div>
+      <table style="margin-top:8px"><thead><tr><th style="width:45%">费用项目</th><th>数量</th><th>单价（元）</th><th>周期（工作日）</th><th></th></tr></thead>
+        <tbody id="qtItems">${rec.items.map(rowHtml).join('')}</tbody></table>
+      <div style="margin:8px 0 16px"><button type="button" class="btn sm secondary" onclick="quotationAddRow()">＋ 添加项目</button></div>
+      <div class="form-grid" id="qtSummary">
+        <div class="form-item"><label>费用合计（元）</label><div id="qtTotal" style="font-size:18px;font-weight:700;color:#0f766e">0</div></div>
+        <div class="form-item"><label>加急费（元）</label><div id="qtExp">0</div></div>
+        <div class="form-item"><label>标准周期 / 交付周期（天）</label><div id="qtCycle">-</div></div>
+        <div class="form-item"><label>报价总计（元）</label><div id="qtGrand" style="font-size:18px;font-weight:700">0</div></div>
+      </div>
+      <div class="form-item full"><label>说明</label><textarea id="qtRemark" rows="2">${esc(rec.remark || '')}</textarea></div>
+      <div style="display:flex;gap:10px;margin-top:12px">
+        <button class="btn" type="submit">保存报价单</button>
+        <button class="btn secondary" type="button" onclick="quotationSave(null,'${id || ''}',true)">保存并发送客户</button>
+        <button class="btn secondary" type="button" onclick="go('list/quotations')">取消</button>
+      </div>
+    </form>
+  </div></div>`;
+}
+function quotationAddRow() {
+  const tb = document.getElementById('qtItems');
+  const i = tb.children.length;
+  tb.insertAdjacentHTML('beforeend', `<tr><td><input style="width:100%" name="it_name_${i}" oninput="quotationCalc()" /></td><td><input style="width:70px" type="number" name="it_qty_${i}" value="1" oninput="quotationCalc()" /></td><td><input style="width:110px" type="number" name="it_price_${i}" oninput="quotationCalc()" /></td><td><input style="width:80px" type="number" name="it_cycle_${i}" oninput="quotationCalc()" /></td><td><button type="button" class="btn sm danger" onclick="this.closest('tr').remove();quotationCalc()">删除</button></td></tr>`);
+}
+function quotationCalc() {
+  const tb = document.getElementById('qtItems'); if (!tb) return;
+  let total = 0, maxCycle = 0;
+  for (const tr of tb.children) {
+    const q = Number((tr.querySelector('[name^=it_qty_]') || {}).value) || 0;
+    const p = Number((tr.querySelector('[name^=it_price_]') || {}).value) || 0;
+    const c = Number((tr.querySelector('[name^=it_cycle_]') || {}).value) || 0;
+    total += q * p; maxCycle = Math.max(maxCycle, c);
+  }
+  const exp = document.getElementById('qtUrgency').value === 'expedited';
+  const expFee = exp ? Math.round(total * 0.3) : 0;
+  document.getElementById('qtTotal').textContent = fmtMoney(total);
+  document.getElementById('qtExp').textContent = fmtMoney(expFee);
+  document.getElementById('qtCycle').textContent = maxCycle + ' 天' + (exp ? ' → 加急 ' + Math.max(1, Math.ceil(maxCycle / 2)) + ' 天' : '');
+  document.getElementById('qtGrand').textContent = fmtMoney(total + expFee);
+}
+function quotationCollect() {
+  const items = [];
+  for (const tr of document.getElementById('qtItems').children) {
+    const name = tr.querySelector('[name^=it_name_]').value.trim();
+    if (!name) continue;
+    items.push({ name, qty: Number(tr.querySelector('[name^=it_qty_]').value) || 1, unitPrice: Number(tr.querySelector('[name^=it_price_]').value) || 0, cycleDays: Number(tr.querySelector('[name^=it_cycle_]').value) || 0 });
+  }
+  return { customerId: document.getElementById('qtCustomer').value, urgency: document.getElementById('qtUrgency').value, validUntil: document.getElementById('qtValid').value, remark: document.getElementById('qtRemark').value, items };
+}
+async function quotationSave(e, id, send) {
+  if (e) e.preventDefault();
+  const body = quotationCollect();
+  if (!body.customerId) return toast('请选择客户', 'error');
+  if (!body.items.length) return toast('请至少填写一个费用项目', 'error');
+  try {
+    let rec;
+    if (id) rec = await API.put('/quotations/' + id, body);
+    else rec = await API.post('/quotations', body);
+    if (send && (rec.status === 'draft' || rec.status === 'pending')) await API.post('/quotations/' + rec.id + '/status', { status: 'sent' });
+    toast(send ? '报价单已发送' : '报价单已保存');
+    go('list/quotations');
+  } catch (err) { toast(err.message, 'error'); }
+  return false;
+}
+async function quotationPrint(id) {
+  let r; try { r = await API.get('/quotations/' + id); } catch (e) { return toast(e.message, 'error'); }
+  const rows = (r.items || []).map((it, i) => `<tr><td>${i + 1}</td><td>${esc(it.name)}</td><td>${it.qty}</td><td style="text-align:right">${fmtMoney(it.unitPrice)}</td><td>${it.cycleDays || '-'}</td><td style="text-align:right">${fmtMoney(it.qty * it.unitPrice)}</td></tr>`).join('');
+  showModal('报价单 ' + r.no, `<div style="display:flex;justify-content:space-between;margin-bottom:12px"><div><b>客户：</b>${esc(customerName(r.customerId))}</div><div>${badge(r.status)}　${r.urgency === 'expedited' ? badge('expedited') : ''}</div></div>
+    <table><thead><tr><th>#</th><th>项目</th><th>数量</th><th>单价</th><th>周期(工作日)</th><th>小计</th></tr></thead><tbody>${rows}</tbody></table>
+    <div style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px">
+      <div>费用合计：¥ ${fmtMoney(r.totalAmount)}</div><div>加急费：¥ ${fmtMoney(r.expediteFee)}</div>
+      <div>标准周期：${r.cycleDays || '-'} 天 ｜ 交付周期：${r.deliveryDays || '-'} 天</div><div>报价总计：<b style="color:#0f766e">¥ ${fmtMoney(r.grandTotal)}</b></div>
+      <div>有效期至：${esc(r.validUntil || '-')}</div></div>
+    ${r.remark ? `<div style="margin-top:8px;color:#6b7280">${esc(r.remark)}</div>` : ''}
+    <div style="margin-top:14px"><button class="btn secondary" onclick="window.print()">打印 / 另存 PDF</button></div>`);
 }
 
 async function showBatteryDynamic(id) {

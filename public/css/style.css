@@ -129,3 +129,20 @@ td .ops { display: flex; gap: 6px; flex-wrap: wrap; }
   .form-grid { grid-template-columns: 1fr; }
   table { display: block; overflow-x: auto; }
 }
+
+/* ===== 欧盟电池二维码护照 ===== */
+.eu-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin-bottom:14px; flex-wrap:wrap }
+.eu-head .bar { background:#e5e7eb; border-radius:6px; height:8px; overflow:hidden; width:360px; max-width:100% }
+.eu-head .bar .fill { height:100%; background:#0f766e; transition:width .3s }
+.eu-layout { display:grid; grid-template-columns:250px 1fr; gap:14px; align-items:start }
+.eu-nav { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:8px; position:sticky; top:12px }
+.eu-nav-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 10px; border-radius:8px; cursor:pointer; font-size:13px; color:var(--text) }
+.eu-nav-item:hover { background:#f3f4f6 }
+.eu-nav-item.active { background:#0f766e; color:#fff }
+.eu-badge { font-size:11px; color:#9ca3af; white-space:nowrap }
+.eu-nav-item.active .eu-badge { color:#d1fae5 }
+.eu-hint { background:#ecfdf5; border-left:3px solid #0f766e; color:#065f46; padding:10px 12px; border-radius:6px; font-size:13px; margin-bottom:14px; line-height:1.6 }
+.eu-main .form-item label .en { color:#9ca3af; font-weight:normal; font-size:11px; margin-left:4px }
+.form-item .hint { color:#9ca3af; font-size:11px; margin-top:3px; line-height:1.5 }
+.eu-chk { cursor:pointer }
+@media (max-width: 900px) { .eu-layout { grid-template-columns:1fr } .eu-nav { position:static } }

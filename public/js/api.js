@@ -9,12 +9,15 @@ const API = {
     this.user = user;
     localStorage.setItem('rs_token', token);
     localStorage.setItem('rs_user', JSON.stringify(user));
+    // 同步写入 cookie，供 <a href>/window.open 直接下载 DoC、导出文件等鉴权使用
+    document.cookie = 'rs_token=' + encodeURIComponent(token) + '; path=/; max-age=2592000; SameSite=Lax';
   },
   clear() {
     this.token = '';
     this.user = null;
     localStorage.removeItem('rs_token');
     localStorage.removeItem('rs_user');
+    document.cookie = 'rs_token=; path=/; max-age=0';
   },
   qs(params) {
     const sp = new URLSearchParams();
