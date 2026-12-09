@@ -52,6 +52,12 @@ npm start
 
 > 说明：Render 免费实例磁盘不持久，**务必配置 `DATABASE_URL`** 才可持久化；不配置则数据只存在进程内存与临时文件里，重启会丢失。启动时云库有数据则以云库为准。
 
+**自动部署（已配置）**：本服务在 Render 上以公共仓库地址创建，Render 不会在代码更新时自动部署。现已在开发电脑上配置 Git 推送钩子：每次 `git push origin main` 成功后，自动调用 Render 的 Deploy Hook 触发部署，无需再到 Render 后台手动点击。
+
+- 钩子脚本：仓库内 `.git/hooks/post-push`（不随代码提交），脚本源文件与钩子地址保存在仓库外的 `deploy/` 目录（`post-push`、`deploy-hook.txt`，钩子地址属于机密，不要外传）。
+- 换电脑或重新克隆仓库后，需要把 `deploy/post-push` 复制到新仓库的 `.git/hooks/post-push`，并保持 `deploy/deploy-hook.txt` 与仓库同级。
+- 在 Render 后台「Settings → Deploy → Regenerate hook」重新生成钩子后，要同步更新 `deploy/deploy-hook.txt`。
+
 ## 五、目录结构
 
 ```
