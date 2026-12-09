@@ -10,6 +10,12 @@ const EU_STATUS = { draft: ['草稿', 'gray'], active: ['活跃', 'green'], arch
 function euBadge(v) { const s = EU_STATUS[v] || [v, 'gray']; return `<span class="badge ${s[1]}">${s[0]}</span>`; }
 const EU_REG = { none: ['未登记', 'gray'], processing: ['登记处理中', 'blue'], registered: ['已登记', 'green'], failed: ['登记未通过', 'red'], error: ['登记异常', 'red'] };
 function euRegBadge(s) { const x = EU_REG[s] || EU_REG.none; return `<span class="badge ${x[1]}">${x[0]}</span>`; }
+// 护页顶部显示所选电池类别的中文名称
+function euCategoryLabel(data) {
+  const f = (EU_SCHEMA && EU_SCHEMA.sections || []).flatMap((s) => s.fields).find((x) => x.k === 'batteryCategory');
+  const hit = f && (f.options || []).find((o) => o[0] === ((data || {}).batteryCategory || ''));
+  return hit ? hit[1].replace(/（.*$/, '') : '未选择类别';
+}
 let EU_JUMP_SEC = '';
 
 async function euListHtml() {
@@ -137,7 +143,7 @@ async function euEditHtml(id) {
   <div class="eu-head">
     <div>
       <div style="font-weight:700;font-size:16px">${id ? '编辑' : '添加'}欧盟电池护照 <span style="color:#9ca3af;font-weight:normal;font-size:12px">${esc(EU_REC.no || '未编号')}</span></div>
-      <div style="font-size:12px;color:#6b7280;margin-top:4px">第13条第6款 (B) 项 附件XIII · <b>电池护照</b> · 通用便携式　|　当前 <b>${(EU_REC.completion && EU_REC.completion.filled) || 0} / ${schema.requiredTotal}</b> 必填 ${euBadge(EU_REC.status)}</div>
+      <div style="font-size:12px;color:#6b7280;margin-top:4px">第13条第6款 (B) 项 附件XIII · <b>电池护照</b> · ${esc(euCategoryLabel(EU_REC.data))}　|　当前 <b>${(EU_REC.completion && EU_REC.completion.filled) || 0} / ${schema.requiredTotal}</b> 必填 ${euBadge(EU_REC.status)}</div>
       <div class="bar" style="margin-top:8px"><div class="fill" style="width:${(EU_REC.completion && EU_REC.completion.pct) || 0}%"></div></div>
     </div>
     <div style="display:flex;gap:8px;align-items:flex-start">
