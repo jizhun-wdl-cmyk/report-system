@@ -1001,7 +1001,13 @@ async function quotationFormHtml(id) {
       </div>
       <table style="margin-top:8px"><thead><tr><th style="width:45%">费用项目</th><th>数量</th><th>单价（元）</th><th>周期（工作日）</th><th></th></tr></thead>
         <tbody id="qtItems">${rec.items.map(rowHtml).join('')}</tbody></table>
-      <div style="margin:8px 0 16px"><button type="button" class="btn sm secondary" onclick="quotationAddRow()">＋ 添加项目</button></div>
+      <div style="margin:8px 0 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="btn sm secondary" onclick="quotationAddRow()">＋ 添加项目</button>
+        <span style="color:#9ca3af;font-size:12px">常用项目：</span>
+        <button type="button" class="btn sm secondary" onclick="quotationQuick('UN38.3 全项（T1-T8）',5000,7)">UN38.3 全项 ¥5000 / 7天</button>
+        <button type="button" class="btn sm secondary" onclick="quotationQuick('MSDS 化学品安全技术说明书',800,3)">MSDS ¥800 / 3天</button>
+        <button type="button" class="btn sm secondary" onclick="quotationQuick('运输鉴定书',1000,2)">运输鉴定书 ¥1000 / 2天</button>
+      </div>
       <div class="form-grid" id="qtSummary">
         <div class="form-item"><label>费用合计（元）</label><div id="qtTotal" style="font-size:18px;font-weight:700;color:#0f766e">0</div></div>
         <div class="form-item"><label>加急费（元）</label><div id="qtExp">0</div></div>
@@ -1021,6 +1027,14 @@ function quotationAddRow() {
   const tb = document.getElementById('qtItems');
   const i = tb.children.length;
   tb.insertAdjacentHTML('beforeend', `<tr><td><input style="width:100%" name="it_name_${i}" oninput="quotationCalc()" /></td><td><input style="width:70px" type="number" name="it_qty_${i}" value="1" oninput="quotationCalc()" /></td><td><input style="width:110px" type="number" name="it_price_${i}" oninput="quotationCalc()" /></td><td><input style="width:80px" type="number" name="it_cycle_${i}" oninput="quotationCalc()" /></td><td><button type="button" class="btn sm danger" onclick="this.closest('tr').remove();quotationCalc()">删除</button></td></tr>`);
+}
+function quotationQuick(name, price, days) {
+  const tb = document.getElementById('qtItems'); if (!tb) return;
+  const empty = Array.from(tb.children).find((tr) => !tr.querySelector('[name^=it_name_]').value);
+  if (empty) empty.remove();
+  const i = tb.children.length;
+  tb.insertAdjacentHTML('beforeend', `<tr><td><input style="width:100%" name="it_name_${i}" value="${esc(name)}" oninput="quotationCalc()" /></td><td><input style="width:70px" type="number" name="it_qty_${i}" value="1" oninput="quotationCalc()" /></td><td><input style="width:110px" type="number" name="it_price_${i}" value="${price}" oninput="quotationCalc()" /></td><td><input style="width:80px" type="number" name="it_cycle_${i}" value="${days}" oninput="quotationCalc()" /></td><td><button type="button" class="btn sm danger" onclick="this.closest('tr').remove();quotationCalc()">删除</button></td></tr>`);
+  quotationCalc();
 }
 function quotationCalc() {
   const tb = document.getElementById('qtItems'); if (!tb) return;
@@ -1114,6 +1128,26 @@ async function doBatteryDynamic(id) {
 /* ============ 个人中心 ============ */
 async function profileHtml() {
   const u = API.user || {};
+  let c = {};
+  try { c = (await API.get('/my/company')) || {}; } catch (e) { c = {}; }
+  const companyForm = c.id ? `
+    <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)" />
+    <form onsubmit="return saveCompany(event)">
+      <div class="form-grid">
+        <div class="form-item"><label>公司名称</label><input name="name" value="${esc(c.name || '')}" /></div>
+        <div class="form-item"><label>公司简称</label><input name="shortName" value="${esc(c.shortName || '')}" placeholder="如 JZTS" /></div>
+        <div class="form-item"><label>英文名称</label><input name="enName" value="${esc(c.enName || '')}" placeholder="Dongguan Jizhun Testing Co., Ltd." /></div>
+        <div class="form-item"><label>公司代码</label><input name="code" value="${esc(c.code || '')}" /></div>
+        <div class="form-item full"><label>地址</label><input name="address" value="${esc(c.address || '')}" /></div>
+        <div class="form-item full"><label>英文地址</label><input name="enAddress" value="${esc(c.enAddress || '')}" /></div>
+        <div class="form-item"><label>联系人</label><input name="contactName" value="${esc(c.contactName || '')}" /></div>
+        <div class="form-item"><label>联系电话</label><input name="contactPhone" value="${esc(c.contactPhone || '')}" /></div>
+        <div class="form-item"><label>邮箱</label><input name="email" value="${esc(c.email || '')}" /></div>
+        <div class="form-item"><label>Logo 图片地址</label><input name="logoUrl" value="${esc(c.logoUrl || '')}" placeholder="https://…" /></div>
+      </div>
+      <button class="btn" type="submit">保存公司信息</button>
+      <span style="color:#9ca3af;font-size:12px;margin-left:10px">用于报告抬头、公开查询页、符合性声明与报价单</span>
+    </form>` : '';
   return `<div class="panel"><div class="panel-head"><div class="title">个人中心</div></div><div class="panel-body">
     <div class="kv">
       <div class="k">账号</div><div class="v">${esc(u.username)}</div>
@@ -1128,6 +1162,7 @@ async function profileHtml() {
       </div>
       <button class="btn" type="submit">保存资料</button>
     </form>
+    ${companyForm}
     <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)" />
     <form onsubmit="return savePassword(event)">
       <div class="form-grid">
@@ -1143,6 +1178,16 @@ async function saveProfile(e) {
   e.preventDefault();
   const body = { name: e.target.name.value, mobile: e.target.mobile.value, email: e.target.email.value };
   try { const u = await API.put('/auth/profile', body); API.user = Object.assign(API.user, u); localStorage.setItem('rs_user', JSON.stringify(API.user)); toast('已保存'); renderShell(); renderView(); }
+  catch (err) { toast(err.message, 'error'); }
+  return false;
+}
+async function saveCompany(e) {
+  e.preventDefault();
+  const f = e.target;
+  const body = {};
+  ['name', 'shortName', 'enName', 'code', 'address', 'enAddress', 'contactName', 'contactPhone', 'email', 'logoUrl'].forEach((k) => { body[k] = f[k].value; });
+  if (!body.name) return toast('请填写公司名称', 'error');
+  try { await API.put('/my/company', body); toast('公司信息已保存'); }
   catch (err) { toast(err.message, 'error'); }
   return false;
 }
