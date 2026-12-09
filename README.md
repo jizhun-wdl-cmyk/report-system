@@ -56,7 +56,7 @@ npm start
 
 - 位置：仓库外的 `deploy/` 目录（与 `report-system` 同级）——`push-and-deploy.ps1`（脚本）、`push-and-deploy.cmd`（双击运行）、`deploy-hook.txt`（Render 部署钩子地址，属于机密，不要外传）、`deploy.log`（每次部署记录）。
 - 用法：在 `deploy` 目录运行 `powershell -File push-and-deploy.ps1`，或双击 `push-and-deploy.cmd`。只推送 `main` 分支；没有新提交时不会重复触发部署（加 `-Force` 可强制触发一次）。
-- 说明：Git 没有推送之后的钩子，直接执行 `git push` 不会触发部署，请统一使用该脚本推送。
+- 说明：Git 没有推送之后的钩子，直接执行 `git push` 不会触发部署，请统一使用该脚本推送。通知 Render 时如遇网络波动会自动重试 3 次；若窗口仍提示「通知 Render 部署失败」，代码已推送成功，重新运行脚本即可（无需重新提交）。
 - 在 Render 后台「Settings → Deploy → Regenerate hook」重新生成钩子后，要同步更新 `deploy-hook.txt`。
 
 ## 五、目录结构
