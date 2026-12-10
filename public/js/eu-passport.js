@@ -254,12 +254,56 @@ async function euRegConfig() {
     <div class="form-item"><label>Key ID（kid）</label><input id="regKid" value="${esc(c.kid)}" /></div>
     <div class="form-item"><label>私钥（PEM）${c.hasPrivateKey ? '— 已保存，留空则不修改' : ''}</label><textarea id="regKey" rows="4" placeholder="-----BEGIN PRIVATE KEY-----" style="font-family:monospace;font-size:11px"></textarea></div>
   </div>
+  <div style="margin-top:12px;padding:10px 12px;border:1px dashed #d1d5db;border-radius:8px">
+    <div style="font-size:13px;font-weight:600">还没有服务账号的密钥？在这里生成</div>
+    <div style="font-size:12px;color:#6b7280;line-height:1.7;margin-top:2px">点「生成密钥对」后，私钥自动填入上方，点「保存设置」后保存在本系统；公钥需要登记到欧盟登记册的服务账号里（上传 public.pem 或粘贴公钥内容）。私钥不要外传。</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+      <button class="btn secondary" id="regGenBtn" onclick="euRegGenKey()">生成密钥对</button>
+      <span id="regGenMsg" style="font-size:12px;color:#6b7280"></span>
+    </div>
+    <div id="regPub" style="display:none;margin-top:8px">
+      <textarea id="regPubText" readonly rows="6" style="width:100%;box-sizing:border-box;padding:8px;font-family:monospace;font-size:11px;background:#f8fafc;border:1px solid #d1d5db;border-radius:6px"></textarea>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button class="btn secondary" onclick="euRegPubCopy()">复制公钥</button>
+        <button class="btn secondary" onclick="euRegPubDownload()">下载 public.pem</button>
+      </div>
+    </div>
+  </div>
   <div id="regTest"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
     <button class="btn secondary" onclick="euRegTest()">保存并测试连接</button>
     <button class="btn" onclick="euRegSave()">保存设置</button>
   </div>`;
   showModal('欧盟登记册连接设置', html);
+}
+// 在本机浏览器生成服务账号密钥对（P-256 / ES256）：私钥填入设置，公钥用于登记到欧盟登记册
+let EU_REG_PUB = '';
+async function euRegGenKey() {
+  const msg = document.getElementById('regGenMsg');
+  try {
+    if (!window.crypto || !window.crypto.subtle) throw new Error('当前浏览器不支持，请换用 Edge 或 Chrome');
+    if ((document.getElementById('regKey').value.trim() || EU_REG_PUB) && !confirm('已经生成过密钥，重新生成会替换它。继续吗？')) return;
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const b64 = (buf) => btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/(.{64})/g, '$1\n');
+    const priv = await crypto.subtle.exportKey('pkcs8', pair.privateKey);
+    const pub = await crypto.subtle.exportKey('spki', pair.publicKey);
+    document.getElementById('regKey').value = '-----BEGIN PRIVATE KEY-----\n' + b64(priv) + '\n-----END PRIVATE KEY-----\n';
+    EU_REG_PUB = '-----BEGIN PUBLIC KEY-----\n' + b64(pub) + '\n-----END PUBLIC KEY-----\n';
+    document.getElementById('regPub').style.display = '';
+    document.getElementById('regPubText').value = EU_REG_PUB;
+    msg.textContent = '已生成（P-256 / ES256）。请点「保存设置」，再把公钥登记到欧盟登记册。';
+  } catch (e) { msg.textContent = '生成失败：' + e.message; }
+}
+async function euRegPubCopy() {
+  try { await navigator.clipboard.writeText(EU_REG_PUB); toast('公钥已复制'); }
+  catch (e) { const t = document.getElementById('regPubText'); t.focus(); t.select(); toast('请按 Ctrl+C 复制'); }
+}
+function euRegPubDownload() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([EU_REG_PUB], { type: 'application/x-pem-file' }));
+  a.download = 'public.pem';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 async function euRegSave() {
   const body = {
