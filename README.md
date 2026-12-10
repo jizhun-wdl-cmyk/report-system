@@ -101,12 +101,15 @@ AI 智能体报告、报告识别/清洗（OCR）、报告发布与分发、渠�
 
 - 依据：欧盟 DPP 登记册 Service API 1.0.0、Activity Dashboard API 1.0.0、语义数据资源 core 1.0.0 / product batteries 1.0.0（2026-10-30 发布）、Service Account Technical Integration Guide。
 - 前提（系统不能代办）：投放市场的经济运营商须先在登记册开户并完成机构验证，再创建服务账号，取得 Client ID、Key ID 与私钥。登记册官网 <https://registry.product-passport.ec.europa.eu/>，测试环境 <https://registry.acc.product-passport.ec.europa.eu/>。
-- 「登记设置」（`GET/PUT /api/dpp-registry/config`）：选择测试/正式环境，填写护照访问地址、登记人标识、Client ID、Key ID、私钥（PEM，仅保存在服务端，不回传页面）；「保存并测试连接」（`POST /api/dpp-registry/test`）会用服务账号取访问令牌并读取产品组。
+- 「登记设置」按客户（电池厂商）分别配置（`GET /dpp-registry/overview` 列出各客户状态；`GET/PUT /api/dpp-registry/config?customerId=` 读写某个客户的设置）：每个客户单独一套登记环境、登记人名称、Client ID、Key ID 与私钥（PEM，仅保存在服务端，不回传页面），护照访问地址对所有客户共用。页面可一键为客户生成密钥对并下载公钥（public.pem），公钥需登记到该客户在登记册的服务账号。
+- 提交时护照一律用它所属客户的服务账号（登记册按服务账号所属机构确定护照登记在谁名下，不接受在请求里另指定机构）；未关联客户的护照、客户未配置服务账号的护照会被跳过并写明原因。登记人名称（registrantIdentity）留空时用该客户的名称。
+- 「保存并测试连接」（`POST /api/dpp-registry/test`，`{customerId}`）会用该客户的服务账号取访问令牌并读取产品组。
 - 机器可读护照数据：登记册按护照地址读取数据。用 `Accept: application/json` 请求 `/p/eu/<token>`（或加 `?format=json`）即返回官方 JSON 格式的护照数据；浏览器打开同一地址仍是多语言护照页。数据由 `lib/eu-dpp-semantic.js` 从护照记录转换，字段名与受控词汇（电池类别、电化学体系、关键原材料、计量单位等）均使用欧盟官方标识。
-- 提交登记（`POST /api/eu-passports/registry-submit`，`{ids}`）：每份护照单独提交，提交前自检登记册要求的数据点，未签发或缺数据的护照会被跳过并列出缺项；预览与自检见 `GET /api/eu-passports/:id/dpp`。
+- 提交登记（`POST /api/eu-passports/registry-submit`，`{ids}`）：每份护照单独提交，提交前自检登记册要求的数据点，未签发、缺数据、未关联客户或客户未配置服务账号的护照会被跳过并列出原因；预览与自检见 `GET /api/eu-passports/:id/dpp`。
 - 处理结果（`POST /api/eu-passports/:id/registry-refresh`）：查询登记册任务状态与逐项结果，写回护照的 `registry` 字段；列表中「欧盟登记」列显示 未登记 / 登记处理中 / 已登记 / 登记未通过 / 登记异常。
 - 鉴权：OAuth 2.0 `client_credentials` + `private_key_jwt`（ES256/ES384/ES512，断言有效期 60–120 秒），访问令牌在有效期内复用；提交带 `Idempotency-Key` 与 `X-Correlation-Id`。
-- 也可用环境变量配置（优先于页面设置）：`DPP_REGISTRY_ENV`（acc/prod）、`DPP_SA_CLIENT_ID`、`DPP_SA_KID`、`DPP_SA_PRIVATE_KEY`、`DPP_REGISTRANT_ID`、`DPP_PUBLIC_BASE_URL`。
+- 环境变量只对公司级通用设置生效（不适用于已指定客户的护照）：`DPP_REGISTRY_ENV`（acc/prod）、`DPP_SA_CLIENT_ID`、`DPP_SA_KID`、`DPP_SA_PRIVATE_KEY`、`DPP_REGISTRANT_ID`、`DPP_PUBLIC_BASE_URL`。
+- 本地联调（脚本在本机 `tools/` 目录，不随仓库发布）：`node tools/test-registry.mjs` 会启动模拟登记册（`tools/mock-registry.mjs`，仅本地使用），验证两个客户各用自己的服务账号提交、凭据不串用、未关联客户与未配置客户被跳过。
 - 注意：登记是否成功以欧盟登记册的处理结果为准；官方数据点清单仍在更新，登记被拒时按逐项原因补齐后重新提交。
 
 ## 九、报价 · 费用 · 周期 · 报告状态

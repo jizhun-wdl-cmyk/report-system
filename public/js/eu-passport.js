@@ -33,7 +33,7 @@ async function euListHtml() {
     return `<tr>
       <td><input type="checkbox" class="eu-chk" value="${r.id}" /></td>
       <td>${esc(r.gtin || '-')}</td>
-      <td><a href="javascript:;" onclick="go('eu/edit/${r.id}')">${esc(r.productName)}</a><div style="font-size:11px;color:#9ca3af">${esc(r.no)}</div></td>
+      <td><a href="javascript:;" onclick="go('eu/edit/${r.id}')">${esc(r.productName)}</a><div style="font-size:11px;color:#9ca3af">${esc(r.no)} · ${r.customerName ? esc(r.customerName) : '<span style="color:#f59e0b">未关联客户</span>'}</div></td>
       <td>${esc(INDUSTRY_LABEL[r.industry] || r.industry || '-')}</td>
       <td><span class="badge ${p === 100 ? 'green' : 'orange'}">${c.filled} / ${c.required} 必填</span>
         <div class="bar" style="margin-top:4px;width:90px"><div class="fill" style="width:${p}%"></div></div></td>
@@ -74,7 +74,7 @@ async function euListHtml() {
     </div>
     <div class="panel-body">
       <table><thead><tr><th></th><th>产品标识</th><th>产品</th><th>行业</th><th>合规</th><th>状态</th><th>扫码</th><th>欧盟登记</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
-      <div style="margin-top:12px;color:#9ca3af;font-size:12px;line-height:1.7">「提交欧盟登记」：签发护照并补齐登记册要求的数据后，由系统直接提交到欧盟 DPP 登记册（需先在「登记设置」中配置登记册服务账号）。登记册会读取每份护照地址上的官方格式数据并校验，处理结果在护照的「欧盟登记」中查看。勾选护照只提交所选，不勾选则提交全部已签发护照。</div>
+      <div style="margin-top:12px;color:#9ca3af;font-size:12px;line-height:1.7">「提交欧盟登记」：签发护照并补齐登记册要求的数据后，由系统提交到欧盟 DPP 登记册。每份护照用其所属客户（电池厂商）的服务账号提交，护照登记在该客户名下；服务账号在「登记设置」中按客户分别配置。未关联客户或客户尚未配置服务账号的护照会被跳过。登记册会读取每份护照地址上的官方格式数据并校验，处理结果在护照的「欧盟登记」中查看。勾选护照只提交所选，不勾选则提交全部已签发护照。</div>
     </div>
   </div>`;
 }
@@ -188,6 +188,9 @@ function euRenderSection() {
       <div class="form-item"><label>GTIN-14（产品标识，同步到标识符）</label><input id="euGtin" value="${esc(EU_REC.gtin)}" oninput="document.querySelector('[name=f_gtin]').value=this.value" /></div>
       <div class="form-item"><label>序列号</label><input id="euSerial" value="${esc(EU_REC.serial)}" /></div>
       <div class="form-item"><label>关联电池实例（可选）</label><select id="euBattery"><option value="">不关联</option></select></div>
+      <div class="form-item"><label>客户（电池厂商）<span style="color:#e11d48">*</span></label>
+        <div style="display:flex;gap:6px"><select id="euCustomer" style="flex:1" onchange="euCustomerPick()"><option value="">请选择客户</option></select><button class="btn secondary" type="button" onclick="euCustomerAdd()">新增</button></div>
+        <div class="hint">欧盟登记时用这个客户的服务账号提交，护照登记在该客户名下</div></div>
     </div>` : '';
   main.innerHTML = `
     <div class="panel">
@@ -203,12 +206,39 @@ function euRenderSection() {
       </div>
     </div>`;
   if (s.id === 'ident') {
+    API.get('/customers', { pageSize: 200 }).then((d) => { EU_CUSTOMERS = d.list || []; euCustomerFill(); }).catch(() => {});
     API.get('/batteries', { pageSize: 200 }).then((d) => {
       const sel = document.getElementById('euBattery');
       if (!sel) return;
       sel.innerHTML = '<option value="">不关联</option>' + (d.list || []).map((b) => `<option value="${b.id}" ${EU_REC.batteryId === b.id ? 'selected' : ''}>${esc(b.serial)} ${esc(b.gtin || '')}</option>`).join('');
     }).catch(() => {});
   }
+}
+// 护照所属的客户（电池厂商）：欧盟登记用该客户的服务账号提交，护照登记在该客户名下
+let EU_CUSTOMERS = [];
+function euCustomerFill() {
+  const sel = document.getElementById('euCustomer');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">请选择客户</option>' + EU_CUSTOMERS.map((c) => `<option value="${c.id}" ${EU_REC.customerId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+}
+function euCustomerPick() {
+  const sel = document.getElementById('euCustomer');
+  EU_REC.customerId = sel.value;
+  // 制造商名称为空时，带入所选客户的名称
+  const mf = document.querySelector('#euMain [name=f_manufacturerName]');
+  const c = EU_CUSTOMERS.find((x) => x.id === sel.value);
+  if (mf && !mf.value.trim() && c) mf.value = c.name;
+}
+async function euCustomerAdd() {
+  const name = (prompt('客户（电池厂商）名称', '') || '').trim();
+  if (!name) return;
+  try {
+    const c = await API.post('/customers', { name });
+    EU_CUSTOMERS = EU_CUSTOMERS.concat([c]);
+    EU_REC.customerId = c.id;
+    euCustomerFill();
+    toast('已新增客户「' + name + '」，联系人等信息可在「客户管理」中补充');
+  } catch (e) { toast(e.message, 'error'); }
 }
 function euCollect() {
   const data = Object.assign({}, EU_REC.data || {});
@@ -217,6 +247,7 @@ function euCollect() {
   const gt = document.getElementById('euGtin'); if (gt) { EU_REC.gtin = gt.value.trim(); data.gtin = data.gtin || EU_REC.gtin; }
   const se = document.getElementById('euSerial'); if (se) EU_REC.serial = se.value.trim();
   const bt = document.getElementById('euBattery'); if (bt) EU_REC.batteryId = bt.value;
+  const cu = document.getElementById('euCustomer'); if (cu) EU_REC.customerId = cu.value;
   return data;
 }
 async function euSave(issue) {
@@ -224,8 +255,8 @@ async function euSave(issue) {
   if (!EU_REC.productName) return toast('请填写护照产品名称', 'error');
   try {
     let rec;
-    if (EU_REC.id) rec = await API.put('/eu-passports/' + EU_REC.id, { productName: EU_REC.productName, gtin: EU_REC.gtin, serial: EU_REC.serial, batteryId: EU_REC.batteryId, data });
-    else rec = await API.post('/eu-passports', { productName: EU_REC.productName, gtin: EU_REC.gtin, serial: EU_REC.serial, batteryId: EU_REC.batteryId, data });
+    if (EU_REC.id) rec = await API.put('/eu-passports/' + EU_REC.id, { productName: EU_REC.productName, gtin: EU_REC.gtin, serial: EU_REC.serial, batteryId: EU_REC.batteryId, customerId: EU_REC.customerId || '', data });
+    else rec = await API.post('/eu-passports', { productName: EU_REC.productName, gtin: EU_REC.gtin, serial: EU_REC.serial, batteryId: EU_REC.batteryId, customerId: EU_REC.customerId || '', data });
     if (issue) {
       rec = await API.post('/eu-passports/' + rec.id + '/issue', {});
       toast(rec.missingFields && rec.missingFields.length ? '已签发，仍有 ' + rec.missingFields.length + ' 项必填未填写' : '护照已签发，二维码已生效');
@@ -238,30 +269,47 @@ async function euSave(issue) {
 const EU_REG_STATUS = { PENDING: '排队中', PROCESSING: '处理中', COMPLETED: '已完成', ERROR: '处理异常' };
 const EU_SUBGROUP = { EV: '电动汽车电池 (EV)', LMT: '轻型交通工具电池 (LMT)', IND: '工业电池 (IND)' };
 
-// 登记册连接设置（服务账号：机构在登记册完成验证后创建）
-async function euRegConfig() {
-  let c;
-  try { c = await API.get('/dpp-registry/config'); } catch (e) { return toast(e.message, 'error'); }
-  const html = `
-  <div style="font-size:12px;color:#6b7280;line-height:1.7;margin-bottom:12px;background:#f8fafc;padding:10px;border-radius:8px">
-    登记册服务账号需要先由投放市场的经济运营商在欧盟 DPP 登记册开户并完成机构验证后创建（<a href="https://registry.product-passport.ec.europa.eu/" target="_blank" rel="noopener">登记册正式环境</a> ·
-    <a href="https://registry.acc.product-passport.ec.europa.eu/" target="_blank" rel="noopener">测试环境</a>）。取得 Client ID、Key ID 与私钥后填入此处；建议先在测试环境走通，再切换正式环境。</div>
+// 登记册连接设置：按客户（电池厂商）分别保存。每个客户在欧盟登记册用自己的名义完成机构验证，
+// 再创建服务账号并登记本系统为它生成的公钥；系统用该客户的服务账号提交，护照就登记在该客户名下。
+let EU_REG_CID = '';   // 当前正在配置的客户
+let EU_REG_PUB = '';   // 当前显示的公钥（新生成的，或已保存私钥对应的公钥）
+function euRegStatusTag(c) {
+  if (c.ready) return '<span class="badge green">已就绪</span>';
+  if (c.configured) return '<span class="badge orange">未完成</span>';
+  return '<span class="badge gray">未配置</span>';
+}
+async function euRegConfig(customerId) {
+  let ov;
+  try { ov = await API.get('/dpp-registry/overview'); } catch (e) { return toast(e.message, 'error'); }
+  const list = ov.customers || [];
+  if (customerId) EU_REG_CID = customerId;
+  else if (!list.some((c) => c.customerId === EU_REG_CID)) EU_REG_CID = list[0] ? list[0].customerId : '';
+  let c = null;
+  if (EU_REG_CID) {
+    try { c = await API.get('/dpp-registry/config', { customerId: EU_REG_CID }); } catch (e) { return toast(e.message, 'error'); }
+  }
+  EU_REG_PUB = (c && c.publicPem) || '';
+  const cur = list.find((x) => x.customerId === EU_REG_CID) || { name: '' };
+  const opts = list.map((x) => `<option value="${esc(x.customerId)}" ${x.customerId === EU_REG_CID ? 'selected' : ''}>${esc(x.name)}${x.ready ? '' : x.configured ? '（未完成）' : '（未配置）'}</option>`).join('');
+  const tags = list.map((x) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px dashed #eef2f7"><span style="word-break:break-all">${esc(x.name)}</span>${euRegStatusTag(x)}</div>`).join('');
+  const form = !c ? `<div class="reg-box info">还没有客户。请点「新增客户」，或到「客户管理」中添加电池厂商后再配置。</div>` : `
+  <div style="font-size:13px;font-weight:600;margin:16px 0 8px">客户「${esc(cur.name)}」的登记册服务账号</div>
   <div class="form-grid">
     <div class="form-item"><label>登记环境</label><select id="regEnv">${c.envs.map((e) => `<option value="${e.key}" ${e.key === c.env ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select></div>
-    <div class="form-item"><label>护照访问地址（https）</label><input id="regBase" value="${esc(c.publicBaseUrl || location.origin)}" placeholder="https://report-system-ra7y.onrender.com" /></div>
-    <div class="form-item"><label>登记人标识（registrantIdentity）</label><input id="regRid" value="${esc(c.registrantIdentity)}" placeholder="urn:uuid:…" /></div>
+    <div class="form-item"><label>登记人名称（registrantIdentity）</label><input id="regRid" value="${esc(c.registrantIdentity)}" placeholder="电池厂商的公司全称" /><div class="hint">登记这本护照并对它负责的经营者的名称，填该电池厂商的公司全称；留空则用客户名称</div></div>
     <div class="form-item"><label>Client ID（服务账号）</label><input id="regCid" value="${esc(c.clientId)}" /></div>
     <div class="form-item"><label>Key ID（kid）</label><input id="regKid" value="${esc(c.kid)}" /></div>
-    <div class="form-item"><label>私钥（PEM）${c.hasPrivateKey ? '— 已保存，留空则不修改' : ''}</label><textarea id="regKey" rows="4" placeholder="-----BEGIN PRIVATE KEY-----" style="font-family:monospace;font-size:11px"></textarea></div>
+    <div class="form-item" style="grid-column:1/-1"><label>私钥（PEM）${c.hasPrivateKey ? '— 已保存，留空则不修改' : ''}</label><textarea id="regKey" rows="3" placeholder="-----BEGIN PRIVATE KEY-----" style="font-family:monospace;font-size:11px"></textarea></div>
   </div>
   <div style="margin-top:12px;padding:10px 12px;border:1px dashed #d1d5db;border-radius:8px">
-    <div style="font-size:13px;font-weight:600">还没有服务账号的密钥？在这里生成</div>
-    <div style="font-size:12px;color:#6b7280;line-height:1.7;margin-top:2px">点「生成密钥对」后，私钥自动填入上方，点「保存设置」后保存在本系统；公钥需要登记到欧盟登记册的服务账号里（上传 public.pem 或粘贴公钥内容）。私钥不要外传。</div>
+    <div style="font-size:13px;font-weight:600">这个客户的密钥对</div>
+    <div style="font-size:12px;color:#6b7280;line-height:1.7;margin-top:2px">每个客户单独一套。点「生成密钥对」后，点「保存设置」把私钥存入本系统；再把下方显示的公钥登记到该客户在欧盟登记册的服务账号里（上传 public.pem 或粘贴公钥内容），然后把登记册给出的 Client ID 和 Key ID 填到上面。私钥不要外传。</div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
-      <button class="btn secondary" id="regGenBtn" onclick="euRegGenKey()">生成密钥对</button>
+      <button class="btn secondary" onclick="euRegGenKey()">生成密钥对</button>
       <span id="regGenMsg" style="font-size:12px;color:#6b7280"></span>
     </div>
     <div id="regPub" style="display:none;margin-top:8px">
+      <div style="font-size:12px;color:#6b7280;margin-bottom:4px">公钥（登记到欧盟登记册）</div>
       <textarea id="regPubText" readonly rows="6" style="width:100%;box-sizing:border-box;padding:8px;font-family:monospace;font-size:11px;background:#f8fafc;border:1px solid #d1d5db;border-radius:6px"></textarea>
       <div style="display:flex;gap:8px;margin-top:6px">
         <button class="btn secondary" onclick="euRegPubCopy()">复制公钥</button>
@@ -274,15 +322,38 @@ async function euRegConfig() {
     <button class="btn secondary" onclick="euRegTest()">保存并测试连接</button>
     <button class="btn" onclick="euRegSave()">保存设置</button>
   </div>`;
-  showModal('欧盟登记册连接设置', html);
+  const html = `
+  <div style="font-size:12px;color:#6b7280;line-height:1.7;margin-bottom:12px;background:#f8fafc;padding:10px;border-radius:8px">
+    护照登记在谁的名下：每个客户（电池厂商）在欧盟 DPP 登记册（<a href="https://registry.product-passport.ec.europa.eu/" target="_blank" rel="noopener">正式环境</a> ·
+    <a href="https://registry.acc.product-passport.ec.europa.eu/" target="_blank" rel="noopener">测试环境</a>）用自己的名义开户并完成机构验证，再创建服务账号。
+    这里按客户分别保存各自的 Client ID、Key ID 和私钥；提交登记时，系统用护照所属客户的账号提交，护照就登记在该客户名下。建议先在测试环境走通，再切换正式环境。</div>
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+    <select id="regCustomer" style="flex:1" onchange="euRegConfig(this.value)">${opts}</select>
+    <button class="btn secondary" onclick="euRegCustomerAdd()">＋ 新增客户</button>
+  </div>
+  <div class="form-item"><label>护照访问地址（https，所有客户共用）</label><input id="regBase" value="${esc((c && c.publicBaseUrl) || ov.publicBaseUrl || location.origin)}" placeholder="https://report-system-ra7y.onrender.com" /></div>
+  ${form}
+  <div style="margin-top:16px;font-size:12px;color:#6b7280">各客户的登记设置状态</div>
+  <div style="margin-top:4px;max-height:150px;overflow:auto">${tags || '<div style="color:#9ca3af;padding:4px 0">暂无客户</div>'}</div>`;
+  showModal('欧盟登记册登记设置（按客户）', html);
+  const pub = document.getElementById('regPub');
+  if (pub && EU_REG_PUB) { pub.style.display = ''; document.getElementById('regPubText').value = EU_REG_PUB; }
+}
+async function euRegCustomerAdd() {
+  const name = (prompt('客户（电池厂商）名称', '') || '').trim();
+  if (!name) return;
+  try {
+    const c = await API.post('/customers', { name });
+    toast('已新增客户「' + name + '」');
+    euRegConfig(c.id);
+  } catch (e) { toast(e.message, 'error'); }
 }
 // 在本机浏览器生成服务账号密钥对（P-256 / ES256）：私钥填入设置，公钥用于登记到欧盟登记册
-let EU_REG_PUB = '';
 async function euRegGenKey() {
   const msg = document.getElementById('regGenMsg');
   try {
     if (!window.crypto || !window.crypto.subtle) throw new Error('当前浏览器不支持，请换用 Edge 或 Chrome');
-    if ((document.getElementById('regKey').value.trim() || EU_REG_PUB) && !confirm('已经生成过密钥，重新生成会替换它。继续吗？')) return;
+    if ((document.getElementById('regKey').value.trim() || EU_REG_PUB) && !confirm('这个客户已经有一套密钥。重新生成后，必须把新公钥重新登记到欧盟登记册并更新 Key ID，否则无法提交登记。继续吗？')) return;
     const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
     const b64 = (buf) => btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/(.{64})/g, '$1\n');
     const priv = await crypto.subtle.exportKey('pkcs8', pair.privateKey);
@@ -306,7 +377,9 @@ function euRegPubDownload() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 async function euRegSave() {
+  if (!EU_REG_CID) { toast('请先选择客户', 'error'); return false; }
   const body = {
+    customerId: EU_REG_CID,
     env: document.getElementById('regEnv').value,
     publicBaseUrl: document.getElementById('regBase').value.trim(),
     registrantIdentity: document.getElementById('regRid').value.trim(),
@@ -314,19 +387,23 @@ async function euRegSave() {
     kid: document.getElementById('regKid').value.trim(),
     privateKey: document.getElementById('regKey').value.trim()
   };
-  try { await API.put('/dpp-registry/config', body); toast('欧盟登记设置已保存'); return true; }
-  catch (e) { toast(e.message, 'error'); return false; }
+  try {
+    const v = await API.put('/dpp-registry/config', body);
+    toast(v.complete ? '已保存，这个客户的登记设置已齐全' : '已保存，这个客户的登记设置还没填完（还缺服务账号信息）');
+    return true;
+  } catch (e) { toast(e.message, 'error'); return false; }
 }
 async function euRegTest() {
   const box = document.getElementById('regTest');
+  if (!box) return;
   box.innerHTML = '<div class="reg-box info">正在连接登记册…</div>';
   if (!(await euRegSave())) { box.innerHTML = ''; return; }
   try {
-    const r = await API.post('/dpp-registry/test', {});
+    const r = await API.post('/dpp-registry/test', { customerId: EU_REG_CID });
     if (r.ok) {
       const bat = (r.groups || []).find((g) => g.code === 'BATTERIES');
       const subs = ((bat && bat.productSubGroups) || []).map((s) => s.code).join('、');
-      box.innerHTML = `<div class="reg-box ok">连接成功（${esc(r.env === 'prod' ? '正式环境' : '测试环境')}）：服务账号验证通过，可登记的产品组 ${subs ? 'BATTERIES（' + esc(subs) + '）' : esc((r.groups || []).map((g) => g.code).join('、') || '—')}。</div>`;
+      box.innerHTML = `<div class="reg-box ok">连接成功（${esc(r.env === 'prod' ? '正式环境' : '测试环境')}）：这个客户的服务账号验证通过，可登记的产品组 ${subs ? 'BATTERIES（' + esc(subs) + '）' : esc((r.groups || []).map((g) => g.code).join('、') || '—')}。</div>`;
     } else box.innerHTML = `<div class="reg-box bad">连接失败：${esc(r.message)}${r.correlationId ? '<br>登记册关联编号：' + esc(r.correlationId) : ''}</div>`;
   } catch (e) { box.innerHTML = `<div class="reg-box bad">连接失败：${esc(e.message)}</div>`; }
 }
@@ -341,14 +418,16 @@ async function euReg(id) {
     ? `<div class="reg-box bad">${esc(d.error)}</div>`
     : missing.length
       ? `<div class="reg-box warn">还有 <b>${missing.length}</b> 项登记册要求的数据未就绪，补齐后才能提交：</div>
-         <div class="reg-miss">${missing.map((x) => `<div><span>✗ ${esc(x.label)}</span>${x.k ? `<a href="javascript:;" onclick="euRegFix('${id}','${x.k}')">去补填</a>` : (x.path === 'registrantIdentity' ? `<a href="javascript:;" onclick="euRegConfig()">去设置</a>` : '')}</div>`).join('')}</div>`
+         <div class="reg-miss">${missing.map((x) => `<div><span>✗ ${esc(x.label)}</span>${x.k ? `<a href="javascript:;" onclick="euRegFix('${id}','${x.k}')">去补填</a>` : (x.path === 'registrantIdentity' ? `<a href="javascript:;" onclick="euRegConfig('${esc(d.customerId)}')">去设置</a>` : '')}</div>`).join('')}</div>`
       : `<div class="reg-box ok">登记册要求的 ${d.subgroup ? EU_SUBGROUP[d.subgroup] : ''} 数据已全部就绪。</div>`;
   const warnHtml = (d.warnings && d.warnings.length) ? `<div class="reg-box warn">${d.warnings.map((w) => '<div>· ' + esc(w) + '</div>').join('')}</div>` : '';
-  const cfgHtml = d.configComplete ? '' : `<div class="reg-box warn">尚未配置登记册服务账号，<a href="javascript:;" onclick="euRegConfig()">去设置</a>。</div>`;
+  const cfgHtml = !d.customerId
+    ? `<div class="reg-box warn">这份护照还没有关联客户（电池厂商）。欧盟登记必须登记在电池厂商名下，请先在护照的「标识」页选择客户。</div>`
+    : d.configComplete ? '' : `<div class="reg-box warn">客户「${esc(d.customerName || '')}」还没有配置欧盟登记册服务账号，<a href="javascript:;" onclick="euRegConfig('${esc(d.customerId)}')">去设置</a>。</div>`;
   const result = r ? euRegResultHtml(r) : '';
-  const canSubmit = d.ok && !d.error && d.registryState !== 'processing';
+  const canSubmit = d.ok && !d.error && !!d.customerId && d.configComplete && d.registryState !== 'processing';
   showModal('提交欧盟登记册', `
-  <div style="font-size:13px;margin-bottom:10px">产品 <b>${esc(d.productName || '')}</b> <span style="color:#6b7280">${esc(d.no || '')}</span> · 制造商 ${esc((d.doc && d.doc.manufacturerIdentification && d.doc.manufacturerIdentification.manufacturerName) || '-')}<br>护照地址 <a href="${esc(d.upi)}?format=json" target="_blank" rel="noopener" style="word-break:break-all">${esc(d.upi)}</a></div>
+  <div style="font-size:13px;margin-bottom:10px">产品 <b>${esc(d.productName || '')}</b> <span style="color:#6b7280">${esc(d.no || '')}</span> · 登记在 <b>${esc(d.customerName || '未关联客户')}</b> 名下 · 制造商 ${esc((d.doc && d.doc.manufacturerIdentification && d.doc.manufacturerIdentification.manufacturerName) || '-')}<br>护照地址 <a href="${esc(d.upi)}?format=json" target="_blank" rel="noopener" style="word-break:break-all">${esc(d.upi)}</a></div>
   ${cfgHtml}${missHtml}${warnHtml}
   <details style="margin:12px 0"><summary style="cursor:pointer;color:#374151">登记册读取的护照数据（官方 JSON 格式）</summary>
     <pre class="reg-pre">${esc(JSON.stringify(d.doc, null, 2))}</pre></details>
@@ -367,6 +446,7 @@ function euRegResultHtml(r) {
   const itemHtml = items.length ? `<table style="margin-top:8px"><thead><tr><th>#</th><th>护照地址</th><th>登记册返回</th></tr></thead><tbody>${items.map((x) => `<tr><td>${x.index != null ? x.index + 1 : ''}</td><td style="word-break:break-all;max-width:260px;font-size:11px">${esc(x.upi || '-')}</td><td><div>${esc(x.message || '')} <span style="color:#9ca3af">${esc(x.code || '')}</span></div>${(x.details || []).map((d) => `<div style="font-size:11px;color:#991b1b">· ${esc(d.message || '')} ${esc(d.code || '')}</div>`).join('')}</td></tr>`).join('')}</tbody></table>` : '';
   return `<div class="reg-box ${box}">
     <div>登记册已受理：任务 <b>${esc(r.taskId)}</b> · 状态 <b>${esc(EU_REG_STATUS[r.status] || r.status || '处理中')}</b>${r.outcome ? ' · 结果 <b>' + (good ? '登记成功' : '未通过') + '</b>' : ''}</div>
+    ${r.customerName ? `<div style="margin-top:4px;font-size:12px;color:#6b7280">登记在 ${esc(r.customerName)} 名下</div>` : ''}
     ${r.outcomeMessage ? `<div style="margin-top:4px">${esc(r.outcomeMessage)} <span style="color:#9ca3af">${esc(r.code || '')}</span></div>` : ''}
     <div style="margin-top:4px;color:#6b7280;font-size:12px">提交时间 ${esc((r.submittedAt || '').replace('T', ' ').slice(0, 19) || '-')} · 最近查询 ${esc((r.checkedAt || '').replace('T', ' ').slice(0, 19) || '-')}${r.compliant != null ? ' · 合格 ' + r.compliant + ' / 不合格 ' + r.nonCompliant : ''}</div>
     ${r.lastError ? `<div style="margin-top:4px;color:#991b1b">查询失败：${esc(r.lastError)}</div>` : ''}
@@ -393,7 +473,7 @@ async function euRegSubmit(ids) {
   const skipped = r.skipped || [], failed = r.failed || [], tasks = r.tasks || [];
   const html = `
   <div class="reg-box ${tasks.length ? 'ok' : 'bad'}">登记册已受理 <b>${r.submitted}</b> 份${skipped.length ? '，跳过 ' + skipped.length + ' 份' : ''}${failed.length ? '，提交失败 ' + failed.reduce((s, t) => s + t.count, 0) + ' 份' : ''}。</div>
-  ${tasks.map((t) => `<div style="margin-top:10px;font-size:13px">· ${esc(t.no || '')} ${esc(t.productName || '')}：任务 <b>${esc(t.taskId)}</b>${t.outcome ? '，' + esc(t.outcome === 'SUCCEEDED' ? '登记成功' : '未通过' + (t.outcomeMessage ? '：' + t.outcomeMessage : '')) : '，登记册处理中（可在「欧盟登记」中刷新结果）'}</div>`).join('')}
+  ${tasks.map((t) => `<div style="margin-top:10px;font-size:13px">· ${esc(t.customerName || '')} ${esc(t.no || '')} ${esc(t.productName || '')}：任务 <b>${esc(t.taskId)}</b>${t.outcome ? '，' + esc(t.outcome === 'SUCCEEDED' ? '登记成功' : '未通过' + (t.outcomeMessage ? '：' + t.outcomeMessage : '')) : '，登记册处理中（可在「欧盟登记」中刷新结果）'}</div>`).join('')}
   ${failed.map((t) => `<div class="reg-box bad" style="margin-top:10px">${esc(t.no || '')} 提交失败：${esc(t.message)}</div>`).join('')}
   ${skipped.length ? `<div style="margin-top:12px;font-weight:600">未提交的护照</div><table style="margin-top:6px"><thead><tr><th>护照</th><th>原因</th></tr></thead><tbody>${skipped.map((s) => `<tr><td>${esc(s.no || '')} ${esc(s.productName || '')}</td><td>${esc(s.reason)}</td></tr>`).join('')}</tbody></table>` : ''}
   <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeModal();reload()">知道了</button></div>`;
