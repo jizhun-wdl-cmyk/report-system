@@ -413,7 +413,8 @@ async function euReg(id) {
   let d;
   try { d = await API.get('/eu-passports/' + id + '/dpp'); } catch (e) { return toast(e.message, 'error'); }
   const r = d.registry;
-  const missing = d.missing || [];
+  // 未关联客户时，登记人名称随客户缺失：上面已提示先选客户，这里不再重复列出
+  const missing = (d.missing || []).filter((x) => !!d.customerId || x.path !== 'registrantIdentity');
   const missHtml = d.error
     ? `<div class="reg-box bad">${esc(d.error)}</div>`
     : missing.length
