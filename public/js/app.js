@@ -64,7 +64,9 @@ const SCHEMAS = {
       { k: 'name', label: '客户名称', type: 'text', req: true },
       { k: 'contact', label: '联系人', type: 'text' },
       { k: 'phone', label: '电话', type: 'text' },
-      { k: 'email', label: '邮箱', type: 'text' },
+      { label: '邮箱', type: 'text' },
+      { k: 'qq', label: 'QQ 号（通知用）', type: 'text' },
+      { k: 'wechatOpenId', label: '微信 OpenID（通知用）', type: 'text' },
       { k: 'address', label: '地址', type: 'text', full: true },
       { k: 'status', label: '状态', type: 'select', options: OPTS.active },
       { k: 'remark', label: '备注', type: 'textarea', full: true }
@@ -446,6 +448,8 @@ function menuGroups() {
       { label: '数据字典', route: 'list/dicts', ic: '📚', perm: 'setting' },
       { label: '单号配置', route: 'list/numberConfigs', ic: '🔢', perm: 'setting' },
       { label: '流程配置', route: 'list/processConfigs', ic: '🔀', perm: 'setting' },
+      { label: '通知设置', route: 'notify/settings', ic: '📣', perm: 'setting' },
+      { label: '通知记录', route: 'notify/logs', ic: '📮', perm: 'report' },
       { label: '操作日志', route: 'list/auditLogs', ic: '🧾', perm: 'setting' }
     ] }
   ];
@@ -508,7 +512,7 @@ function renderShell() {
   for (const g of groups) {
     menuHtml += `<div class="menu-group"><div class="group-title">${esc(g.title)}</div>`;
     for (const it of g.items) {
-      const active = (h === it.route || (h.split('/')[0] === it.route.split('/')[0] && ['market', 'analytics', 'translations', 'ai'].includes(it.route.split('/')[0]))) ? ' active' : '';      menuHtml += `<div class="menu-item${active}" onclick="go('${it.route}')"><span class="ic">${it.ic}</span>${esc(it.label)}</div>`;
+      const active = (h === it.route || (h.split('/')[0] === it.route.split('/')[0] && ['market', 'analytics', 'translations', 'ai', 'notify'].includes(it.route.split('/')[0]))) ? ' active' : '';      menuHtml += `<div class="menu-item${active}" onclick="go('${it.route}')"><span class="ic">${it.ic}</span>${esc(it.label)}</div>`;
     }
     menuHtml += '</div>';
   }
@@ -677,7 +681,7 @@ function rowOps(key, r) {
     if (r.status === 'draft') ops += `<button class="btn sm" onclick="submitReport('${r.id}')">提交审核</button>`;
     if (r.status === 'pending') ops += `<button class="btn sm" style="background:#0f766e" onclick="publishReport('${r.id}')">签发</button>`;
     if (r.status === 'draft' || r.status === 'pending' || r.status === 'published') ops += `<button class="btn sm danger" onclick="voidReport('${r.id}')">作废</button>`;
-    if (r.status === 'published') ops += `<button class="btn sm secondary" onclick="showQr('/r/${r.qrToken}')">二维码</button>`;
+    if (r.status === 'published') ops += `<button class="btn sm secondary" onclick="showQr('/r/${r.qrToken}')">二维码</button><button class="btn sm secondary" onclick="notifyReport('${r.id}')">通知客户</button>`;
     return ops;
   }
   if (key === 'quotations') {

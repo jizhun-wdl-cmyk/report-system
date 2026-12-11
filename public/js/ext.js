@@ -5,8 +5,8 @@
  * 由 app.js 的 renderView() 调用 extRoute() 识别路由，extView() 生成页面
  * ============================================================ */
 
-const EXT_TITLE = { market: '渠道市场大厅', analytics: '报告运营分析', translations: '二维码翻译库', ai: 'AI 报告助手' };
-function extRoute(h) { return !!(EXT_TITLE[h.top] && (h.key === '' || h.key === 'offers' || h.key === 'needs' || h.key === 'leads' || h.key === 'assistant')); }
+const EXT_TITLE = { market: '渠道市场大厅', analytics: '报告运营分析', translations: '二维码翻译库', ai: 'AI 报告助手', notify: '通知管理' };
+function extRoute(h) { return !!(EXT_TITLE[h.top] && (h.key === '' || ['offers', 'needs', 'leads', 'assistant', 'settings', 'logs'].includes(h.key))); }
 
 async function extView(h) {
   const crumb = EXT_TITLE[h.top];
@@ -15,8 +15,11 @@ async function extView(h) {
     if (h.top === 'market') html = await extMarketHtml(h.key);
     else if (h.top === 'analytics') html = await extAnalyticsHtml();
     else if (h.top === 'translations') html = await extTranslationsHtml();
+    else if (h.top === 'notify') html = h.key === 'logs' ? await extNotifyLogsHtml() : await extNotifySettingsHtml();
     else html = await extAiHtml();
   } catch (e) { html = `<div class="empty">${esc(e.message)}</div>`; }
+  // 通知记录的表格在页面插入后再加载
+  if (h.top === 'notify' && h.key === 'logs') setTimeout(() => extNlRender().catch((e) => toast(e.message, 'error')), 0);
   return { crumb, html };
 }
 
@@ -257,11 +260,19 @@ async function extAnalyticsHtml() {
       <button class="btn sm secondary" onclick="anaSetRange(7)">近 7 天</button>
       <button class="btn sm secondary" onclick="anaSetRange(30)">近 30 天</button>
       <button class="btn sm secondary" onclick="anaSetRange(92)">近 92 天</button>
+      <button class="btn sm secondary" onclick="anaSetRange(365)">近 12 个月</button>
+      <button class="btn sm secondary" onclick="anaThisYear()">今年</button>
       <a class="btn sm secondary" id="anaExport" href="/api/analytics/export?from=${_ana.from}&to=${_ana.to}">导出 CSV</a>
     </div>
-    <div class="ext-hint">单次最多统计 92 天；生成、签发、费用、销售数据按所选范围统计，流程现状与超期清单为全部报告的当前状态。</div>
+    <div class="ext-hint">报告等业务数据长期保留，可随时回查；单次最多统计 3 年，超过 92 天时趋势按月汇总。生成、签发、费用、销售数据按所选范围统计，流程现状与超期清单为全部报告的当前状态。</div>
   </div></div>
   <div id="anaBody" class="ext-hint">加载中…</div>`;
+}
+
+function anaThisYear() {
+  const y = new Date().getFullYear();
+  _ana.from = y + '-01-01'; _ana.to = y + '-12-31';
+  extAnaLoad();
 }
 
 async function extAnaLoad() {
@@ -275,9 +286,10 @@ async function extAnaLoad() {
   const k = d.kpis;
   const kpi = (v, label, sub) => `<div class="ext-kpi"><div class="num">${v}</div><div class="lbl">${label}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
   const max = Math.max(1, ...d.trend.map((x) => Math.max(x.created, x.published)));
-  const bars = d.trend.map((x) => `<div class="ext-col" title="${x.date}　生成 ${x.created}　签发 ${x.published}">
+  const monthCol = d.monthly ? ' style="flex:1 0 34px"' : '';
+  const bars = d.trend.map((x) => `<div class="ext-col"${monthCol} title="${x.date}　生成 ${x.created}　签发 ${x.published}">
       <div class="ext-bars"><i class="b1" style="height:${Math.round(x.created / max * 100)}%"></i><i class="b2" style="height:${Math.round(x.published / max * 100)}%"></i></div>
-      <div class="ext-col-lbl">${x.date.slice(5)}</div></div>`).join('');
+      <div class="ext-col-lbl">${esc(x.date.length === 7 ? x.date.slice(2) : x.date.slice(5))}</div></div>`).join('');
   const typeRows = d.byType.map((x) => `<tr><td>${esc(x.type)}</td><td>${x.count}</td><td>${x.published}</td><td>${x.voided}</td><td>${x.publishRate}%</td><td>${x.onTimeRate}%</td><td>${x.avgCycle}</td><td>${fmtMoney(x.fee)}</td></tr>`).join('') || '<tr><td colspan="8" class="ext-hint">范围内没有生成报告</td></tr>';
   const maxC = Math.max(1, ...d.topCustomers.map((x) => x.count));
   const cust = d.topCustomers.map((x) => `<div class="bar-row"><div class="name" title="${esc(x.customer)}">${esc(x.customer)}</div><div class="bar"><div class="fill" style="width:${Math.round(x.count / maxC * 100)}%"></div></div><div class="val">${x.count}</div></div>`).join('') || '<div class="ext-hint">暂无数据</div>';
@@ -612,4 +624,174 @@ async function extAiTest() {
     msg.innerHTML = `<div class="reg-box ${r.ok ? 'ok' : 'bad'}">${esc(r.message)}</div>`;
   } catch (e) { msg.innerHTML = `<div class="reg-box bad">${esc(e.message)}</div>`; }
   finally { btn.disabled = false; }
+}
+
+/* ==================== 报告签发通知：通知设置 / 通知记录 / 通知客户 ==================== */
+const NT_NAME = { email: '邮件', sms: '短信', wechat: '微信', qq: 'QQ', api: '第三方接口' };
+const NT_TARGET_PH = { email: '收件邮箱', sms: '手机号', wechat: '微信 OpenID（公众号模板消息）', qq: 'QQ 号', api: '无需填写，直接测试' };
+const _nt = { s: null };
+
+function ntField(label, inner, full) { return `<div class="form-item${full ? ' full' : ''}"><label>${label}</label>${inner}</div>`; }
+function ntInput(code, field, label, val, opt) {
+  opt = opt || {};
+  return ntField(label, `<input id="nt_${code}_${field}" type="${opt.type || 'text'}" value="${esc(val == null ? '' : val)}" placeholder="${esc(opt.ph || '')}" ${opt.attrs || ''} />`, opt.full);
+}
+function ntSelect(code, field, label, val, opts) {
+  return ntField(label, `<select id="nt_${code}_${field}">${opts.map((o) => `<option value="${esc(o[0])}"${String(val) === o[0] ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`);
+}
+function ntArea(code, field, label, val, ph) {
+  return ntField(label, `<textarea id="nt_${code}_${field}" rows="3" placeholder="${esc(ph || '')}">${esc(val == null ? '' : val)}</textarea>`, true);
+}
+function ntCard(code, body, extra) {
+  const s = _nt.s, c = s.channels[code], r = s.ready[code];
+  return `<div class="panel"><div class="panel-head"><div class="title">${NT_NAME[code]}通知</div>
+      <div class="ops">${r.ready ? '<span class="badge green">已配置</span>' : '<span class="badge gray">未配置</span>'}
+      <label class="ext-check"><input type="checkbox" id="nt_${code}_enabled" ${c.enabled ? 'checked' : ''} onchange="document.getElementById('nt_${code}_test').disabled=!this.checked" />签发后自动发送</label></div></div>
+    <div class="panel-body">${body}
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+        <span class="ext-label">发送测试</span>
+        <input id="nt_${code}_target" class="search" placeholder="${esc(NT_TARGET_PH[code])}" />
+        <button class="btn sm secondary" id="nt_${code}_test" ${c.enabled ? '' : 'disabled'} onclick="extNtTest('${code}')">发送测试</button>
+        <span class="ext-muted">${extra || ''}</span>
+      </div>
+    </div></div>`;
+}
+const ntVal = (code, f) => { const el = document.getElementById('nt_' + code + '_' + f); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : ''; };
+
+async function extNotifySettingsHtml() {
+  const s = await API.get('/notify/settings');
+  _nt.s = s;
+  const c = s.channels;
+  return `
+  <div class="panel"><div class="panel-body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <label class="ext-check" style="font-size:14px"><input type="checkbox" id="nt_auto" ${s.auto ? 'checked' : ''} />报告签发后自动通知客户</label>
+    <span class="ext-muted">关闭后仍可在报告列表中手动点「通知客户」。客户的邮箱、手机号、QQ 号、微信 OpenID 在「客户管理」中维护。</span>
+    <button class="btn sm" style="margin-left:auto" onclick="extNtSave()">保存设置</button>
+  </div></div>
+  ${ntCard('email', `<div class="form-grid">
+      ${ntInput('email', 'host', 'SMTP 服务器', c.email.host, { ph: '如 smtp.exmail.qq.com' })}${ntInput('email', 'port', '端口', c.email.port || '465', { type: 'number' })}
+      ${ntSelect('email', 'secure', '加密方式', c.email.secure === false ? 'plain' : 'ssl', [['ssl', 'SSL / TLS（465）'], ['plain', 'STARTTLS（587 等）']])}
+      ${ntInput('email', 'user', '发件账号', c.email.user, { ph: '如 service@example.com' })}
+      ${ntInput('email', 'pass', '密码 / 授权码' + (c.email.hasPass ? '（已设置，留空不改）' : ''), '', { type: 'password', ph: c.email.hasPass ? '••••••' : '' })}
+      ${ntInput('email', 'fromName', '发件人显示名称', c.email.fromName, { ph: '留空使用公司名称' })}
+    </div>`, '企业邮箱、QQ 邮箱、163 等均支持，密码处一般填「授权码」')}
+  ${ntCard('sms', `<div class="form-grid">
+      ${ntSelect('sms', 'provider', '短信服务商', c.sms.provider || 'aliyun', [['aliyun', '阿里云短信'], ['webhook', '短信转发接口（其他服务商）']])}
+      ${ntInput('sms', 'signName', '短信签名', c.sms.signName, { ph: '如 东莞极准检测' })}
+      ${ntInput('sms', 'accessKeyId', 'AccessKey ID' + (c.sms.hasAccessKeyId ? '（已设置，留空不改）' : ''), '', { type: 'password' })}
+      ${ntInput('sms', 'accessKeySecret', 'AccessKey Secret' + (c.sms.hasAccessKeySecret ? '（已设置，留空不改）' : ''), '', { type: 'password' })}
+      ${ntInput('sms', 'templateCode', '模板编号', c.sms.templateCode, { ph: '如 SMS_123456789' })}
+      ${ntArea('sms', 'templateVars', '模板变量（JSON，可用 ${no} ${title} ${customer} ${company} ${date} ${verifyUrl}）', c.sms.templateVars || '{"no":"${no}"}', '{"no":"${no}"}')}
+      ${ntArea('sms', 'webhook', '短信转发接口地址' + (c.sms.hasWebhook ? '（已设置，留空不改）' : ''), c.sms.webhook || '', '仅「短信转发接口」方式使用；系统会 POST {phone, params, content}')}
+    </div>`, '阿里云短信需要在控制台先申请签名与模板')}
+  ${ntCard('wechat', `<div class="form-grid">
+      ${ntSelect('wechat', 'provider', '微信通知方式', c.wechat.provider || 'wecom', [['wecom', '企业微信群机器人'], ['mp', '公众号模板消息'], ['webhook', '微信转发接口']])}
+      ${ntArea('wechat', 'webhook', '群机器人 / 转发接口 Webhook' + (c.wechat.hasWebhook ? '（已设置，留空不改）' : ''), c.wechat.webhook || '', 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…')}
+      ${ntInput('wechat', 'appid', '公众号 AppID', c.wechat.appid)}
+      ${ntInput('wechat', 'secret', '公众号 AppSecret' + (c.wechat.hasSecret ? '（已设置，留空不改）' : ''), '', { type: 'password' })}
+      ${ntInput('wechat', 'templateId', '模板编号', c.wechat.templateId)}
+      ${ntArea('wechat', 'templateData', '模板字段（JSON）', c.wechat.templateData || '{"character_string1":{"value":"${no}"}}', '{"character_string1":{"value":"${no}"}}')}
+    </div>`, '群机器人发到内部群；公众号模板消息发给客户的微信，需要客户的 OpenID')}
+  ${ntCard('qq', `<div class="form-grid">
+      ${ntSelect('qq', 'provider', 'QQ 通知方式', c.qq.provider || 'qmsg', [['qmsg', 'Qmsg 酱（发到客户 QQ）'], ['webhook', 'QQ 转发接口']])}
+      ${ntInput('qq', 'key', 'Qmsg KEY' + (c.qq.hasKey ? '（已设置，留空不改）' : ''), '', { type: 'password' })}
+      ${ntArea('qq', 'webhook', 'QQ 转发接口地址' + (c.qq.hasWebhook ? '（已设置，留空不改）' : ''), c.qq.webhook || '', '系统会 POST {qq, reportNo, content, url}')}
+    </div>`, '个人 QQ 没有官方发送接口，Qmsg 酱为第三方服务（qmsg.zendee.cn）')}
+  ${ntCard('api', `<div class="form-grid">
+      ${ntArea('api', 'url', '接口地址', c.api.url, 'https://…（系统会 POST 报告与客户信息的 JSON）')}
+      ${ntInput('api', 'token', '接口令牌' + (c.api.hasToken ? '（已设置，留空不改）' : ''), '', { type: 'password', ph: '放入 Authorization 与 X-Token 请求头' })}
+    </div>`, '用于对接自建系统、企微/钉钉中转、其他通知服务商')}`;
+}
+
+async function extNtSave() {
+  const auto = document.getElementById('nt_auto');
+  const body = { auto: !!(auto && auto.checked), email: {}, sms: {}, wechat: {}, qq: {}, api: {} };
+  const put = (code, f) => { body[code][f] = ntVal(code, f); };
+  put('email', 'enabled'); put('email', 'host'); put('email', 'port'); put('email', 'secure'); put('email', 'user'); put('email', 'pass'); put('email', 'fromName');
+  body.email.secure = ntVal('email', 'secure') !== 'plain';
+  for (const f of ['enabled', 'provider', 'signName', 'accessKeyId', 'accessKeySecret', 'templateCode', 'templateVars', 'webhook']) put('sms', f);
+  for (const f of ['enabled', 'provider', 'webhook', 'appid', 'secret', 'templateId', 'templateData']) put('wechat', f);
+  for (const f of ['enabled', 'provider', 'key', 'webhook']) put('qq', f);
+  for (const f of ['enabled', 'url', 'token']) put('api', f);
+  await API.put('/notify/settings', body);
+  toast('通知设置已保存');
+  reload();
+}
+
+async function extNtTest(code) {
+  const target = ntVal(code, 'target');
+  if (code !== 'api' && !target) return toast('请先填写测试的' + NT_TARGET_PH[code], 'error');
+  const btn = document.getElementById('nt_' + code + '_test');
+  btn.disabled = true;
+  try { const r = await API.post('/notify/test', { channel: code, target }); toast(r.message || '发送成功'); }
+  catch (e) { toast('测试失败：' + e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+
+async function extNotifyLogsHtml() {
+  return `
+  <div class="panel"><div class="panel-head"><div class="title">通知记录</div>
+      <div class="ops">
+        <select id="nlChannel" onchange="extNlRender()"><option value="">全部渠道</option>${Object.keys(NT_NAME).map((k) => `<option value="${k}">${NT_NAME[k]}</option>`).join('')}</select>
+        <select id="nlStatus" onchange="extNlRender()"><option value="">全部状态</option><option value="sent">已发送</option><option value="failed">失败</option><option value="skipped">未发送</option></select>
+        <button class="btn sm secondary" onclick="extNlRender()">刷新</button>
+      </div></div>
+    <div class="panel-body" style="padding:0"><table><thead><tr><th>时间</th><th>报告编号</th><th>渠道</th><th>发送到</th><th>状态</th><th>说明</th><th>方式</th><th>操作</th></tr></thead><tbody id="nlRows"><tr><td colspan="8" class="ext-hint">加载中…</td></tr></tbody></table></div></div>`;
+}
+
+async function extNlRender() {
+  const d = await API.get('/notify/logs', { channel: ntVal('nl', 'Channel'), status: ntVal('nl', 'Status'), pageSize: 100 });
+  const rows = d.list || [];
+  const labels = d.statusLabels || {};
+  document.getElementById('nlRows').innerHTML = rows.map((x) => `<tr>
+    <td style="white-space:nowrap">${fmtDate(x.at)}</td>
+    <td>${esc(x.reportNo || '-')}</td>
+    <td>${esc(NT_NAME[x.channel] || x.channel)}</td>
+    <td>${esc(x.target || '-')}</td>
+    <td><span class="badge ${(labels[x.status] || ['', 'gray'])[1]}">${esc((labels[x.status] || [x.status])[0])}</span></td>
+    <td style="max-width:360px">${esc(x.error || x.detail || '')}</td>
+    <td>${x.trigger === 'auto' ? '自动' : (x.trigger === 'resend' ? '重发' : '手动')}${x.by ? ' · ' + esc(x.by) : ''}</td>
+    <td>${x.status !== 'sent' ? `<button class="btn sm secondary" onclick="extNlResend('${x.id}')">重发</button>` : ''}</td>
+  </tr>`).join('') || '<tr><td colspan="8" class="ext-hint">暂无通知记录</td></tr>';
+}
+async function extNlResend(id) {
+  const r = await API.post('/notify/resend', { id });
+  toast(r.ok ? '已重新发送' : '发送未成功：' + (r.error || ''), r.ok ? '' : 'error');
+  extNlRender();
+}
+
+// 报告列表「通知客户」：选择渠道后发送，并显示该报告的通知记录
+async function notifyReport(id) {
+  const d = await API.get('/notify/status', { reportId: id });
+  const c = d.customer;
+  if (!c) return toast('该报告没有关联客户，请先编辑报告的客户', 'error');
+  const need = { email: '邮箱', sms: '手机号', qq: 'QQ 号', wechat: 'OpenID' };
+  const boxes = d.channels.map((x) => {
+    const target = d.targets[x.code];
+    const noTarget = x.needTarget && !target;
+    const dis = !!x.missing || noTarget;
+    return `<label class="ext-check" style="align-items:flex-start" title="${esc(x.missing || '')}">
+      <input type="checkbox" value="${x.code}" ${dis ? 'disabled' : 'checked'} />
+      <span>${esc(x.name)}${x.missing ? ' <span class="ext-muted">未配置</span>' : ''}${noTarget ? ' <span class="ext-muted">客户未填' + need[x.code] + '</span>' : (target ? ' <span class="ext-muted">' + esc(target) + '</span>' : '')}</span></label>`;
+  }).join('');
+  const logs = (d.list || []).slice(0, 6).map((x) => `<div style="font-size:12px;color:#6b7280">${fmtDate(x.at)} · ${esc(NT_NAME[x.channel] || x.channel)} · ${esc((d.statusLabels[x.status] || [x.status])[0])}${x.error ? ' · ' + esc(x.error) : ''}</div>`).join('');
+  showModal('通知客户 · 报告 ' + d.report.no,
+    `<div class="kv" style="margin-bottom:14px">
+      <div class="k">客户</div><div class="v">${esc(c.name)}</div>
+      <div class="k">邮箱 / 手机</div><div class="v">${esc(c.email || '-')} / ${esc(c.phone || '-')}</div>
+      <div class="k">QQ / 微信</div><div class="v">${esc(c.qq || '-')} / ${esc(c.wechatOpenId || '-')}</div>
+      <div class="k">验证链接</div><div class="v" style="word-break:break-all">${esc(location.origin || '')}/r/ + 报告二维码编号</div>
+    </div>
+    <div class="ext-label" style="margin-bottom:8px">选择发送渠道</div>
+    <div id="nlSendBox" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">${boxes}</div>
+    <div style="display:flex;justify-content:flex-end;gap:10px"><button class="btn secondary" onclick="closeModal()">关闭</button><button class="btn" onclick="notifyReportSend('${id}')">发送通知</button></div>
+    ${logs ? '<div style="margin-top:16px"><div class="ext-label" style="margin-bottom:6px">最近的发送记录</div>' + logs + '</div>' : ''}`);
+}
+
+async function notifyReportSend(id) {
+  const channels = Array.from(document.querySelectorAll('#nlSendBox input:checked')).map((x) => x.value);
+  if (!channels.length) return toast('请至少选择一个渠道', 'error');
+  const r = await API.post('/notify/send', { reportId: id, channels });
+  closeModal();
+  toast('已发送 ' + r.sent + ' 个渠道' + (r.skipped ? '，' + r.skipped + ' 个未发送（' + r.results.filter((x) => x.skipped).map((x) => x.error).join('；') + '）' : '') + (r.failed ? '，' + r.failed + ' 个失败，可在「通知记录」中查看并重发' : ''), r.failed ? 'error' : '');
 }
