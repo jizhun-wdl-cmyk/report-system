@@ -60,8 +60,14 @@ const I18N = {
     status:'Statut', soh:'État de santé', soc:'État de charge', cycles:'Cycles', updated:'Dernière mise à jour',
     link:'Lien numérique GS1', demo:'Démo de conformité — pas un enregistrement officiel UE'}
 };
-let lang = 'en';
-function t(k){return (I18N[lang]||I18N.en)[k]||k;}
+// 语言：优先取地址栏 ?lang=，否则由服务端按扫码手机系统语言选择
+let lang = (new URLSearchParams(location.search).get('lang')||'').toLowerCase() || 'en';
+// 服务端翻译包（二维码翻译库）：有译文时覆盖上面的内置文案
+let pack = null;
+function t(k){ if(pack && pack.ui && pack.ui[k]) return pack.ui[k]; return (I18N[lang]||I18N.en)[k]||k; }
+function tv(s){ return (s && pack && pack.values[s]) || s; }
+// 分类、状态等代码类字段：译文键为「前缀+代码」，没有译文时显示英文默认名称
+function codeText(prefix, code, fallback){ if(!code) return fallback||''; return (pack && pack.values[prefix+code]) || fallback || code; }
 const catLabels = {portable:'Portable', lmt:'LMT', industrial:'Industrial', ev:'EV'};
 const stLabels = {in_stock:'In stock', in_use:'In use', recycled:'Recycled', unknown:'Unknown'};
 
@@ -91,12 +97,13 @@ async function renderReport(){
 }
 
 async function renderBattery(passport){
-  let d; try{ d = await api('/public/battery/'+token); }catch(e){ return showErr(e.message); }
+  let d; try{ d = await api('/public/battery/'+token,{lang}); }catch(e){ return showErr(e.message); }
+  pack = d.tr || null; if(pack) lang = pack.lang;
   const dyn = d.dynamic||{};
   const soh = dyn.stateOfHealthPct==null?null:Number(dyn.stateOfHealthPct);
   const soc = dyn.stateOfChargePct==null?null:Number(dyn.stateOfChargePct);
   const gs1 = d.gtin ? ('https://id.gs1.org/01/'+d.gtin+(d.batch?'/10/'+d.batch:'')+(d.serial?'/21/'+d.serial:'')) : '';
-  const langs = ['en','zh','de','fr'];
+  const langs = (pack && pack.langs && pack.langs.length) ? pack.langs : ['en','zh','de','fr'];
   const langBtns = langs.map(l=>`<button class="${l===lang?'on':''}" onclick="setLang('${l}')">${l.toUpperCase()}</button>`).join('');
   document.getElementById('app').innerHTML = `
   <div class="card">
@@ -106,18 +113,18 @@ async function renderBattery(passport){
     </div>
     <div class="sub">${esc(t('demo'))}</div>
     <div class="kv">
-      <div class="k">${esc(t('product'))}</div><div class="v">${esc(d.productName)}</div>
-      <div class="k">${esc(t('model'))}</div><div class="v">${esc(d.model)}</div>
-      <div class="k">${esc(t('cell'))}</div><div class="v">${esc(d.cellModel)}</div>
+      <div class="k">${esc(t('product'))}</div><div class="v">${esc(tv(d.productName))}</div>
+      <div class="k">${esc(t('model'))}</div><div class="v">${esc(tv(d.model))}</div>
+      <div class="k">${esc(t('cell'))}</div><div class="v">${esc(tv(d.cellModel))}</div>
       <div class="k">${esc(t('gtin'))}</div><div class="v">${esc(d.gtin)}</div>
       <div class="k">${esc(t('batch'))}</div><div class="v">${esc(d.batch)}</div>
       <div class="k">${esc(t('serial'))}</div><div class="v">${esc(d.serial)}</div>
       <div class="k">${esc(t('capacity'))}</div><div class="v">${esc(d.capacity)} mAh</div>
       <div class="k">${esc(t('voltage'))}</div><div class="v">${esc(d.voltage)} V</div>
       <div class="k">${esc(t('weight'))}</div><div class="v">${esc(d.weightKg)} kg</div>
-      <div class="k">${esc(t('category'))}</div><div class="v">${esc(catLabels[d.category]||d.category)}</div>
-      <div class="k">${esc(t('op'))}</div><div class="v">${esc(d.companyName)}</div>
-      <div class="k">${esc(t('status'))}</div><div class="v">${esc(stLabels[dyn.status]||dyn.status||'-')}</div>
+      <div class="k">${esc(t('category'))}</div><div class="v">${esc(codeText('category:',d.category,catLabels[d.category]||d.category))}</div>
+      <div class="k">${esc(t('op'))}</div><div class="v">${esc(tv(d.companyName))}</div>
+      <div class="k">${esc(t('status'))}</div><div class="v">${esc(codeText('status:',dyn.status,stLabels[dyn.status]||dyn.status||'-'))}</div>
       ${soh!=null?`<div class="k">${esc(t('soh'))}</div><div class="v"><div class="bar" style="max-width:220px"><div class="fill" style="width:${Math.min(100,soh)}%"></div></div> ${soh}%</div>`:''}
       ${soc!=null?`<div class="k">${esc(t('soc'))}</div><div class="v"><div class="bar" style="max-width:220px"><div class="fill" style="width:${Math.min(100,soc)}%"></div></div> ${soc}%</div>`:''}
       ${dyn.cycleCount!=null?`<div class="k">${esc(t('cycles'))}</div><div class="v">${esc(dyn.cycleCount)}</div>`:''}
@@ -129,7 +136,11 @@ async function renderBattery(passport){
   </div>`;
 }
 
-function setLang(l){lang=l;renderBattery(path.startsWith('/p/'));}
+function setLang(l){
+  lang=l;
+  const u=new URL(location.href); u.searchParams.set('lang',l); history.replaceState(null,'',u);
+  renderBattery(path.startsWith('/p/'));
+}
 function showErr(m){document.getElementById('app').innerHTML='<div class="err">'+esc(m)+'</div>';}
 
 if(type==='r'){ renderReport(); }

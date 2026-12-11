@@ -111,6 +111,8 @@ async function main() {
   const storage = await db.init();
   const seeded = seedIfEmpty();
   migrateDefaults();
+  // 渠道市场：首次启动且大厅为空时放入几条示例信息
+  try { require('./lib/market').seedSamples(); } catch (e) { console.error('[market] 示例数据写入失败:', e.message); }
   console.log('[system] 存储方式:', storage, seeded ? '(已初始化演示数据)' : '(使用现有数据)');
 
   const server = http.createServer((req, res) => {

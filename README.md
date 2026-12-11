@@ -12,8 +12,9 @@
 | --- | --- |
 | 工作台 | 报告/案件/客户/电池/收款/报价单统计 + 最近报告 |
 | 工程 | 案件管理、样品资料、检测产品、报告统计（按状态/类型/近7天） |
-| 报告 | 报告列表、单份生成（按报告类型动态表单）、批量生成、报告类型配置、发布/作废、二维码 + 公开验证页 |
-| 电池护照 | 电池产品（GTIN/批次/序列号/电芯）、批量序列号、二维码模板、批次、多语言、序列号规则、电芯库、数据统计、动态信息更新（SOH/SOC/循环）、公开二维码页 + 护照页（含 GS1 数字链接） |
+| 报告 | 报告列表、单份生成（按报告类型动态表单）、批量生成、报告类型配置、发布/作废、二维码 + 公开验证页、**AI 报告助手（文字/图片识别填表、结论起草与润色）**、**报告运营分析** |
+| 电池护照 | 电池产品（GTIN/批次/序列号/电芯）、批量序列号、二维码模板、批次、多语言、序列号规则、电芯库、数据统计、动态信息更新（SOH/SOC/循环）、公开二维码页 + 护照页（含 GS1 数字链接）、**二维码翻译库** |
+| 市场 | **渠道市场大厅（供给/需求发布、跨公司对接）** |
 | 销售 | 客户、报价单、销售合同 |
 | 财务 | 收款、应付款、发票、供应商、银行账号 |
 | 设置 | 人员、角色（权限）、部门、数据字典、单号配置、报告流程配置、操作日志、个人中心/改密 |
@@ -68,12 +69,16 @@ report-system/
 │  ├─ db.js             # JSON 文件存储 + PostgreSQL 双模式
 │  ├─ auth.js           # 会话/口令/RBAC
 │  ├─ seed.js           # 演示数据
-│  └─ api.js            # 全部业务接口
+│  ├─ api.js            # 通用业务接口 + 各模块挂载
+│  ├─ market.js         # 渠道市场大厅
+│  ├─ analytics.js      # 报告运营分析
+│  ├─ translations.js   # 二维码翻译库
+│  └─ ai.js             # AI / OCR 报告助手
 ├─ public/
 │  ├─ index.html        # 管理端壳
-│  ├─ public.html       # 公开页（报告验证/电池二维码/护照）
+│  ├─ public.html       # 公开页（报告验证/电池二维码/护照，多语言）
 │  ├─ css/style.css
-│  └─ js/{api.js,app.js}
+│  └─ js/{api.js,app.js,eu-passport.js,ext.js}
 └─ data/db.json         # 本地数据（运行后生成）
 ```
 
@@ -83,11 +88,24 @@ report-system/
 - 通用 CRUD：`GET/POST /api/<collection>`、`GET/PUT/DELETE /api/<collection>/:id`
 - 报告：`POST /api/reports/generate`、`POST /api/reports/batch`、`POST /api/reports/:id/publish|void`、`GET /api/statistics/reports`
 - 电池：`POST /api/batteries/generate-serials`、`PUT /api/batteries/:id/dynamic`、`GET /api/batteries/statistics`
-- 公开：`GET /api/public/report/:token`、`GET /api/public/battery/:token`、`GET /api/qr?text=`
+- 公开：`GET /api/public/report/:token`、`GET /api/public/battery/:token`（支持 `?lang=` 与手机系统语言）、`GET /api/qr?text=`
+- 渠道市场：`GET /api/market/overview`、`GET/POST /api/market/offers`、`GET/POST /api/market/needs`、`PUT/DELETE /api/market/{offers|needs}/:id`、`POST /api/market/{offers|needs}/:id/status`、`GET/POST /api/market/leads`、`POST /api/market/leads/:id/status`
+- 运营分析：`GET /api/analytics/overview?from&to`（最多 92 天）、`GET /api/analytics/export?from&to`（CSV）
+- 翻译库：`GET /api/translations/meta`、`GET/PUT/DELETE /api/translations`、`GET /api/translations/export?lang=`、`POST /api/translations/import`
+- AI 报告助手：`GET/PUT /api/ai/settings`、`POST /api/ai/test`、`POST /api/ai/extract`、`POST /api/ai/ocr`、`POST /api/ai/conclusion`、`POST /api/ai/polish`
 
-## 七、后续可扩展（架构已就绪）
+## 七、扩展模块说明
 
-AI 智能体报告、报告识别/清洗（OCR）、报告发布与分发、渠道市场大厅、二维码翻译库、报告运营分析、AI 用量监控、第三方接口。以上均可在现有「集合 + 通用 CRUD + 菜单」结构上直接新增集合与页面，无需改动底层。
+| 模块 | 菜单位置 | 说明 |
+| --- | --- | --- |
+| 渠道市场大厅 | 市场 | 公司发布「供给」（检测能力、分包、设备）或「需求」（寻找合作实验室），已上架信息对全部公司可见；可向其他公司的信息发起对接，对方接受后即建立联系。需「销售」权限；平台超管可上下架、删除违规信息，但不能发布。首次启动放入几条标注「示例」的信息。 |
+| 报告运营分析 | 工程 | 按时间范围（最多 92 天）统计生成/签发/作废、准时签发率、平均周期、报告费用、加急数量，含每日趋势、按报告类型、客户排名、流程现状、报价成交与回款、工程案件与电池护照登记、超期未交清单；可导出 CSV。 |
+| 二维码翻译库 | 电池护照 | 维护公开页在各国语言下的界面文案与字段值译文（产品名称、型号、电芯、分类、状态、公司名称）。扫码时按手机系统语言自动显示，也可用 `?lang=ja` 指定；没有译文的语言显示英文。支持导入/导出 JSON。需「电池」权限。 |
+| AI 报告助手 | 报告 | 粘贴文字或上传报告/委托单图片，自动识别各字段并填入「单份生成」表单；可起草、润色检测结论。模型接口在「AI 设置」中配置（兼容 OpenAI Chat Completions 格式：接口地址、API Key、文本模型、视觉模型），密钥只存服务端。**未配置模型时使用本地规则识别**（按字段名称在文字中查找取值，内容不上传），此时不支持图片识别与结论起草。 |
+
+AI 提示：识别结果仅供参考，报告须由工程师核对后签发；「起草结论」只依据已填字段表述，不会替您判定合格与否。
+
+后续仍可扩展：报告发布与分发（邮件/短信通知）、第三方接口对接、AI 用量配额限制。
 
 ## 八、欧盟电池二维码护照（ESPR 附件 XIII）
 

@@ -402,12 +402,14 @@ function menuGroups() {
       { label: '案件列表', route: 'list/cases', ic: '🧪', perm: 'engineering' },
       { label: '样品资料', route: 'list/samples', ic: '📦', perm: 'engineering' },
       { label: '检测产品', route: 'list/products', ic: '📋', perm: 'engineering' },
-      { label: '报告统计', route: 'report/statistics', ic: '📊', perm: 'report' }
+      { label: '报告统计', route: 'report/statistics', ic: '📊', perm: 'report' },
+      { label: '报告运营分析', route: 'analytics', ic: '📈', perm: 'report' }
     ] },
     { title: '报告', items: [
       { label: '报告列表', route: 'list/reports', ic: '📄', perm: 'report' },
       { label: '单份生成', route: 'report/generate', ic: '✍️', perm: 'report' },
       { label: '批量生成', route: 'report/batch', ic: '🗂️', perm: 'report' },
+      { label: 'AI 报告助手', route: 'ai/assistant', ic: '🤖', perm: 'report' },
       { label: '报告类型', route: 'list/reportTypes', ic: '🏷️', perm: 'report' }
     ] },
     { title: '电池护照', items: [
@@ -416,10 +418,14 @@ function menuGroups() {
       { label: '批量序列号', route: 'battery/serials', ic: '🔢', perm: 'battery' },
       { label: '二维码模板', route: 'list/batteryTemplates', ic: '🎨', perm: 'battery' },
       { label: '二维码批次', route: 'list/batteryBatches', ic: '🧾', perm: 'battery' },
+      { label: '二维码翻译库', route: 'translations', ic: '🈯', perm: 'battery' },
       { label: '语言设置', route: 'list/batteryLanguages', ic: '🌐', perm: 'battery' },
       { label: '序列号规则', route: 'list/serialRules', ic: '🔤', perm: 'battery' },
       { label: '电芯库', route: 'list/cells', ic: '⚡', perm: 'battery' },
       { label: '数据统计', route: 'battery/statistics', ic: '📈', perm: 'battery' }
+    ] },
+    { title: '市场', items: [
+      { label: '渠道市场大厅', route: 'market/offers', ic: '🏬', perm: 'sales' }
     ] },
     { title: '销售', items: [
       { label: '客户管理', route: 'list/customers', ic: '🤝', perm: 'sales' },
@@ -502,7 +508,7 @@ function renderShell() {
   for (const g of groups) {
     menuHtml += `<div class="menu-group"><div class="group-title">${esc(g.title)}</div>`;
     for (const it of g.items) {
-      const active = h === it.route ? ' active' : '';      menuHtml += `<div class="menu-item${active}" onclick="go('${it.route}')"><span class="ic">${it.ic}</span>${esc(it.label)}</div>`;
+      const active = (h === it.route || (h.split('/')[0] === it.route.split('/')[0] && ['market', 'analytics', 'translations', 'ai'].includes(it.route.split('/')[0]))) ? ' active' : '';      menuHtml += `<div class="menu-item${active}" onclick="go('${it.route}')"><span class="ic">${it.ic}</span>${esc(it.label)}</div>`;
     }
     menuHtml += '</div>';
   }
@@ -587,6 +593,7 @@ async function renderView() {
   else if (h.top === 'battery' && h.key === 'serials') { crumb = '批量序列号'; view.innerHTML = await batterySerialsHtml(); }
   else if (h.top === 'battery' && h.key === 'statistics') { crumb = '电池数据统计'; view.innerHTML = await batteryStatisticsHtml(); }
   else if (h.top === 'profile') { crumb = '个人中心'; view.innerHTML = await profileHtml(); }
+  else if (typeof extRoute === 'function' && extRoute(h)) { const r = await extView(h); crumb = r.crumb; view.innerHTML = r.html; }
   else { view.innerHTML = '<div class="empty">页面不存在</div>'; }
   const c = document.getElementById('crumb');
   if (c) c.textContent = crumb;
@@ -765,8 +772,9 @@ async function reportGenerateHtml() {
   let types = [];
   try { types = (await API.get('/reportTypes', { pageSize: 200 })).list || []; } catch (e) {}
   if (!types.length) return `<div class="empty">请先在「报告类型」中配置报告类型</div>`;
+  const pre = window._aiPrefill || {};            // 从「AI 报告助手」带来的预填内容
   let typeSel = '<select id="rtSel" onchange="renderTypeFields()">';
-  for (const t of types) typeSel += `<option value="${t.id}">${esc(t.name)}</option>`;
+  for (const t of types) typeSel += `<option value="${t.id}"${pre.typeId === t.id ? ' selected' : ''}>${esc(t.name)}</option>`;
   typeSel += '</select>';
   const caseOpts = '<option value="">不关联</option>' + lookupCache.cases.map((c) => `<option value="${c.id}">${esc(c.no || '')} ${esc(c.title)}</option>`).join('');
   return `
@@ -800,18 +808,20 @@ async function renderTypeFields() {
   let types = lookupCache.reportTypes;
   const t = types.find((x) => x.id === sel.value);
   if (!t) { box.innerHTML = ''; return; }
-  const custOpts = lookupCache.customers.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  const pre = (window._aiPrefill && window._aiPrefill.typeId === t.id) ? window._aiPrefill : {};   // AI 识别结果的预填值
   let html = `<div class="form-grid">
-    <div class="form-item"><label>报告标题</label><input name="title" value="${esc(t.name)}" /></div>
-    <div class="form-item"><label>客户</label><select name="customerId"><option value="">请选择</option>${custOpts}</select></div>`;
+    <div class="form-item"><label>报告标题</label><input name="title" value="${esc(pre.title || t.name)}" /></div>
+    <div class="form-item"><label>客户</label><select name="customerId"><option value="">请选择</option>${lookupCache.customers.map((c) => `<option value="${c.id}"${pre.customerId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>`;
   for (const f of (t.fields || [])) {
     html += `<div class="form-item${f.type === 'textarea' ? ' full' : ''}"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>`;
-    if (f.type === 'textarea') html += `<textarea name="data_${f.key}" rows="3"></textarea>`;
-    else if (f.type === 'date') html += `<input type="date" name="data_${f.key}" />`;
-    else html += `<input type="text" name="data_${f.key}" />`;
+    const pv = esc((pre.data || {})[f.key] || '');
+    if (f.type === 'textarea') html += `<textarea name="data_${f.key}" rows="3">${pv}</textarea>`;
+    else if (f.type === 'date') html += `<input type="date" name="data_${f.key}" value="${pv}" />`;
+    else html += `<input type="text" name="data_${f.key}" value="${pv}" />`;
     html += '</div>';
   }
   html += '</div>';
+  if (pre.data) { html += `<div class="hint" style="margin-bottom:12px">已带入「AI 报告助手」的识别结果，请核对后再生成报告。</div>`; window._aiPrefill = null; }
   html += `<div style="margin-top:16px;display:flex;gap:10px"><button class="btn" onclick="doGenerateReport()">生成报告（草稿）</button><button class="btn secondary" onclick="doGenerateReport(true)">生成并提交审核</button></div>`;
   box.innerHTML = html;
 }
