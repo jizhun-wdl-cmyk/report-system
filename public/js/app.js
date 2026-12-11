@@ -401,6 +401,7 @@ function menuGroups() {
     { title: '工程', items: [
       { label: '案件列表', route: 'list/cases', ic: '🧪', perm: 'engineering' },
       { label: '样品资料', route: 'list/samples', ic: '📦', perm: 'engineering' },
+      { label: '检测产品', route: 'list/products', ic: '📋', perm: 'engineering' },
       { label: '报告统计', route: 'report/statistics', ic: '📊', perm: 'report' }
     ] },
     { title: '报告', items: [
@@ -652,7 +653,7 @@ async function listHtml(key) {
     body += `<td class="ops">${rowOps(key, r)}</td></tr>`;
   }
   const addBtn = s.readonly ? '' : `<button class="btn" onclick="go('form/${key}')">新增${esc(s.title)}</button>`;
-  const searchBox = s.readonly ? '' : `<input class="search" placeholder="搜索…" value="${esc(window._q || '')}" onkeydown="if(event.key==='Enter'){window._q=this.value;reload()}" />`;
+  const searchBox = `<input class="search" placeholder="搜索…" value="${esc(window._q || '')}" onkeydown="if(event.key==='Enter'){window._q=this.value;reload()}" />`;
   return `
   <div class="panel">
     <div class="panel-head"><div class="title">${esc(s.title)}管理</div>${addBtn}</div>
